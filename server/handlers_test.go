@@ -18,7 +18,15 @@ var (
 	_ = Suite(&suiteRedirectWithForceHTTPS{})
 	_ = Suite(&suiteRedirectWithoutForceHTTPS{})
 	_ = Suite(&suiteEncryption{})
+	_ = Suite(&suiteBundle{})
 )
+
+type suiteBundle struct{}
+
+func (s *suiteBundle) TestTarHeaderIsReadableFile(c *C) {
+	header := tarHeader("a.txt", 5)
+	c.Assert(header.Mode, Equals, int64(0o644))
+}
 
 type suiteEncryption struct{}
 
