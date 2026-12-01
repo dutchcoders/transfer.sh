@@ -1006,6 +1006,16 @@ func (s *Server) zipHandler(w http.ResponseWriter, r *http.Request) {
 
 	zw := zip.NewWriter(w)
 
+	// count a download for every file the archive served, once it was written
+	// without an error response
+	var served []archivedFile
+	failed := false
+	defer func() {
+		if !failed {
+			s.countDownloads(r.Context(), served)
+		}
+	}()
+
 	for _, key := range strings.Split(files, ",") {
 		key = resolveKey(key, s.proxyPath)
 
@@ -1027,13 +1037,9 @@ func (s *Server) zipHandler(w http.ResponseWriter, r *http.Request) {
 			}
 
 			s.logger.Printf("%s", err.Error())
+			failed = true
 			http.Error(w, "Could not retrieve file.", http.StatusInternalServerError)
 			return
-		}
-
-		if _, err := s.checkMetadata(r.Context(), token, filename, true); err != nil {
-			s.logger.Printf("Error metadata: %s", err.Error())
-			continue
 		}
 
 		header := &zip.FileHeader{
@@ -1047,19 +1053,23 @@ func (s *Server) zipHandler(w http.ResponseWriter, r *http.Request) {
 
 		if err != nil {
 			s.logger.Printf("%s", err.Error())
+			failed = true
 			http.Error(w, "Internal server error.", http.StatusInternalServerError)
 			return
 		}
 
 		if _, err = io.Copy(fw, reader); err != nil {
 			s.logger.Printf("%s", err.Error())
+			failed = true
 			http.Error(w, "Internal server error.", http.StatusInternalServerError)
 			return
 		}
+		served = append(served, archivedFile{token, filename})
 	}
 
 	if err := zw.Close(); err != nil {
 		s.logger.Printf("%s", err.Error())
+		failed = true
 		http.Error(w, "Internal server error.", http.StatusInternalServerError)
 		return
 	}
@@ -1073,6 +1083,20 @@ func tarHeader(name string, size int64) *tar.Header {
 		Name:     name,
 		Size:     size,
 		Mode:     0o644,
+	}
+}
+
+// archivedFile is a file an archive handler put in its archive.
+type archivedFile struct {
+	token, filename string
+}
+
+// countDownloads counts one download for each file.
+func (s *Server) countDownloads(ctx context.Context, files []archivedFile) {
+	for _, f := range files {
+		if _, err := s.checkMetadata(ctx, f.token, f.filename, true); err != nil {
+			s.logger.Printf("Error metadata: %s", err.Error())
+		}
 	}
 }
 
@@ -1091,6 +1115,16 @@ func (s *Server) tarGzHandler(w http.ResponseWriter, r *http.Request) {
 
 	zw := tar.NewWriter(gw)
 	defer storage.CloseCheck(zw)
+
+	// count a download for every file the archive served, once it was written
+	// without an error response
+	var served []archivedFile
+	failed := false
+	defer func() {
+		if !failed {
+			s.countDownloads(r.Context(), served)
+		}
+	}()
 
 	for _, key := range strings.Split(files, ",") {
 		key = resolveKey(key, s.proxyPath)
@@ -1113,13 +1147,9 @@ func (s *Server) tarGzHandler(w http.ResponseWriter, r *http.Request) {
 			}
 
 			s.logger.Printf("%s", err.Error())
+			failed = true
 			http.Error(w, "Could not retrieve file.", http.StatusInternalServerError)
 			return
-		}
-
-		if _, err := s.checkMetadata(r.Context(), token, filename, true); err != nil {
-			s.logger.Printf("Error metadata: %s", err.Error())
-			continue
 		}
 
 		header := tarHeader(strings.Split(key, "/")[1], int64(contentLength))
@@ -1127,15 +1157,18 @@ func (s *Server) tarGzHandler(w http.ResponseWriter, r *http.Request) {
 		err = zw.WriteHeader(header)
 		if err != nil {
 			s.logger.Printf("%s", err.Error())
+			failed = true
 			http.Error(w, "Internal server error.", http.StatusInternalServerError)
 			return
 		}
 
 		if _, err = io.Copy(zw, reader); err != nil {
 			s.logger.Printf("%s", err.Error())
+			failed = true
 			http.Error(w, "Internal server error.", http.StatusInternalServerError)
 			return
 		}
+		served = append(served, archivedFile{token, filename})
 	}
 }
 
@@ -1151,6 +1184,16 @@ func (s *Server) tarHandler(w http.ResponseWriter, r *http.Request) {
 
 	zw := tar.NewWriter(w)
 	defer storage.CloseCheck(zw)
+
+	// count a download for every file the archive served, once it was written
+	// without an error response
+	var served []archivedFile
+	failed := false
+	defer func() {
+		if !failed {
+			s.countDownloads(r.Context(), served)
+		}
+	}()
 
 	for _, key := range strings.Split(files, ",") {
 		key = resolveKey(key, s.proxyPath)
@@ -1173,13 +1216,9 @@ func (s *Server) tarHandler(w http.ResponseWriter, r *http.Request) {
 			}
 
 			s.logger.Printf("%s", err.Error())
+			failed = true
 			http.Error(w, "Could not retrieve file.", http.StatusInternalServerError)
 			return
-		}
-
-		if _, err := s.checkMetadata(r.Context(), token, filename, true); err != nil {
-			s.logger.Printf("Error metadata: %s", err.Error())
-			continue
 		}
 
 		header := tarHeader(strings.Split(key, "/")[1], int64(contentLength))
@@ -1187,15 +1226,18 @@ func (s *Server) tarHandler(w http.ResponseWriter, r *http.Request) {
 		err = zw.WriteHeader(header)
 		if err != nil {
 			s.logger.Printf("%s", err.Error())
+			failed = true
 			http.Error(w, "Internal server error.", http.StatusInternalServerError)
 			return
 		}
 
 		if _, err = io.Copy(zw, reader); err != nil {
 			s.logger.Printf("%s", err.Error())
+			failed = true
 			http.Error(w, "Internal server error.", http.StatusInternalServerError)
 			return
 		}
+		served = append(served, archivedFile{token, filename})
 	}
 }
 

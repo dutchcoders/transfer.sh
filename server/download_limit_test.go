@@ -156,6 +156,9 @@ func TestArchiveCountsOnlyServedFiles(t *testing.T) {
 					t.Fatalf("%s %v: %s downloads %d, want 1", ext, existing, name, n)
 				}
 			}
+			if n := testDownloads(t, st, "gone.txt"); n != 0 {
+				t.Fatalf("%s %v: skipped gone.txt downloads %d, want 0", ext, existing, n)
+			}
 		}
 	}
 }
@@ -279,5 +282,19 @@ func TestErrorStatusDoesNotCount(t *testing.T) {
 	}
 	if n := testDownloads(t, st, "hello.txt"); n != 1 {
 		t.Fatalf("downloads %d, want 1", n)
+	}
+}
+
+// A GET that fails because the file's data is gone answers 404 and does not
+// count, while its metadata is still there.
+func TestMissingFileDoesNotCount(t *testing.T) {
+	srvr, st := newLimitTestServer(t)
+	putTestMetadata(t, st, "gone.txt", metadata{ContentType: "text/plain", MaxDownloads: 2})
+
+	if resp := testGet(srvr, "gone.txt", ""); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("missing file: status %d, want 404", resp.StatusCode)
+	}
+	if n := testDownloads(t, st, "gone.txt"); n != 0 {
+		t.Fatalf("missing file: downloads %d, want 0", n)
 	}
 }
