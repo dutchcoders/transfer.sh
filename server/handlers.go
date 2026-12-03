@@ -46,6 +46,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -286,7 +287,7 @@ func (s *Server) previewHandler(w http.ResponseWriter, r *http.Request) {
 	token := vars["token"]
 	filename := vars["filename"]
 
-	metadata, err := s.checkMetadata(r.Context(), token, filename, false)
+	metadata, err := s.checkMetadata(r.Context(), token, filename)
 
 	if err != nil {
 		s.logger.Printf("Error metadata: %s", err.Error())
@@ -897,10 +898,39 @@ func (s *Server) unlock(token, filename string) {
 	lock.(*sync.Mutex).Unlock()
 }
 
-func (s *Server) checkMetadata(ctx context.Context, token, filename string, increaseDownload bool) (metadata, error) {
+// lockFiles locks the files at the given keys (token/filename) all at once.
+// The keys are sorted and duplicates dropped, so requests that share files
+// always lock them in the same order and cannot deadlock. The returned func
+// unlocks them all; calling it again does nothing.
+func (s *Server) lockFiles(keys []string) func() {
+	keys = slices.Compact(slices.Sorted(slices.Values(keys)))
+
+	for _, key := range keys {
+		lock, _ := s.locks.LoadOrStore(key, &sync.Mutex{})
+		lock.(*sync.Mutex).Lock()
+	}
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			for _, key := range keys {
+				lock, _ := s.locks.LoadOrStore(key, &sync.Mutex{})
+				lock.(*sync.Mutex).Unlock()
+			}
+		})
+	}
+}
+
+func (s *Server) checkMetadata(ctx context.Context, token, filename string) (metadata, error) {
 	s.lock(token, filename)
 	defer s.unlock(token, filename)
 
+	return s.readMetadata(ctx, token, filename)
+}
+
+// readMetadata reads the metadata of a file and checks that it can still be
+// downloaded. The caller holds the file's lock.
+func (s *Server) readMetadata(ctx context.Context, token, filename string) (metadata, error) {
 	var metadata metadata
 
 	r, _, err := s.storage.Get(ctx, token, fmt.Sprintf("%s.metadata", filename), nil)
@@ -916,21 +946,53 @@ func (s *Server) checkMetadata(ctx context.Context, token, filename string, incr
 		return metadata, errors.New("maxDownloads expired")
 	} else if !metadata.MaxDate.IsZero() && time.Now().After(metadata.MaxDate) {
 		return metadata, errors.New("maxDate expired")
-	} else if metadata.MaxDownloads != -1 && increaseDownload {
-		// todo(nl5887): mutex?
-
-		// update number of downloads
-		metadata.Downloads++
-
-		buffer := &bytes.Buffer{}
-		if err := json.NewEncoder(buffer).Encode(metadata); err != nil {
-			return metadata, errors.New("could not encode metadata")
-		} else if err := s.storage.Put(ctx, token, fmt.Sprintf("%s.metadata", filename), buffer, "text/json", uint64(buffer.Len())); err != nil {
-			return metadata, errors.New("could not save metadata")
-		}
 	}
 
 	return metadata, nil
+}
+
+// download is a file about to be served, with the metadata read for it.
+type download struct {
+	token, filename string
+	metadata        metadata
+}
+
+// countDownloads adds one download to every file that has a download limit
+// and saves all their metadata in a single storage call. Files without a
+// limit are left alone. The caller holds the locks of all the files.
+func (s *Server) countDownloads(ctx context.Context, downloads []download) error {
+	var objects []storage.Object
+
+	for i := range downloads {
+		d := &downloads[i]
+		if d.metadata.MaxDownloads == -1 {
+			continue
+		}
+
+		d.metadata.Downloads++
+
+		buffer := &bytes.Buffer{}
+		if err := json.NewEncoder(buffer).Encode(d.metadata); err != nil {
+			return errors.New("could not encode metadata")
+		}
+
+		objects = append(objects, storage.Object{
+			Token:       d.token,
+			Filename:    fmt.Sprintf("%s.metadata", d.filename),
+			ContentType: "text/json",
+			Content:     buffer.Bytes(),
+		})
+	}
+
+	if len(objects) == 0 {
+		return nil
+	}
+
+	if err := s.storage.PutMany(ctx, objects); err != nil {
+		return fmt.Errorf("could not save metadata: %w", err)
+	}
+
+	return nil
 }
 
 func (s *Server) checkDeletionToken(ctx context.Context, deletionToken, token, filename string) error {
@@ -999,6 +1061,23 @@ func (s *Server) zipHandler(w http.ResponseWriter, r *http.Request) {
 
 	files := vars["files"]
 
+	var requested []archivedFile
+	for _, key := range strings.Split(files, ",") {
+		key = resolveKey(key, s.proxyPath)
+
+		token := strings.Split(key, "/")[0]
+		filename := sanitize(strings.Split(key, "/")[1])
+
+		requested = append(requested, archivedFile{token, filename, strings.Split(key, "/")[1]})
+	}
+
+	archived, err := s.prepareArchive(r.Context(), requested)
+	if err != nil {
+		s.logger.Printf("%s", err.Error())
+		http.Error(w, "Internal server error.", http.StatusInternalServerError)
+		return
+	}
+
 	zipfilename := fmt.Sprintf("transfersh-%d.zip", uint16(time.Now().UnixNano()))
 
 	w.Header().Set("Content-Type", "application/zip")
@@ -1006,28 +1085,8 @@ func (s *Server) zipHandler(w http.ResponseWriter, r *http.Request) {
 
 	zw := zip.NewWriter(w)
 
-	// count a download for every file the archive served, once it was written
-	// without an error response
-	var served []archivedFile
-	failed := false
-	defer func() {
-		if !failed {
-			s.countDownloads(r.Context(), served)
-		}
-	}()
-
-	for _, key := range strings.Split(files, ",") {
-		key = resolveKey(key, s.proxyPath)
-
-		token := strings.Split(key, "/")[0]
-		filename := sanitize(strings.Split(key, "/")[1])
-
-		if _, err := s.checkMetadata(r.Context(), token, filename, false); err != nil {
-			s.logger.Printf("Error metadata: %s", err.Error())
-			continue
-		}
-
-		reader, _, err := s.storage.Get(r.Context(), token, filename, nil)
+	for _, f := range archived {
+		reader, _, err := s.storage.Get(r.Context(), f.token, f.filename, nil)
 		defer storage.CloseCheck(reader)
 
 		if err != nil {
@@ -1037,13 +1096,12 @@ func (s *Server) zipHandler(w http.ResponseWriter, r *http.Request) {
 			}
 
 			s.logger.Printf("%s", err.Error())
-			failed = true
 			http.Error(w, "Could not retrieve file.", http.StatusInternalServerError)
 			return
 		}
 
 		header := &zip.FileHeader{
-			Name:   strings.Split(key, "/")[1],
+			Name:   f.name,
 			Method: zip.Store,
 
 			Modified: time.Now().UTC(),
@@ -1053,23 +1111,19 @@ func (s *Server) zipHandler(w http.ResponseWriter, r *http.Request) {
 
 		if err != nil {
 			s.logger.Printf("%s", err.Error())
-			failed = true
 			http.Error(w, "Internal server error.", http.StatusInternalServerError)
 			return
 		}
 
 		if _, err = io.Copy(fw, reader); err != nil {
 			s.logger.Printf("%s", err.Error())
-			failed = true
 			http.Error(w, "Internal server error.", http.StatusInternalServerError)
 			return
 		}
-		served = append(served, archivedFile{token, filename})
 	}
 
 	if err := zw.Close(); err != nil {
 		s.logger.Printf("%s", err.Error())
-		failed = true
 		http.Error(w, "Internal server error.", http.StatusInternalServerError)
 		return
 	}
@@ -1086,24 +1140,84 @@ func tarHeader(name string, size int64) *tar.Header {
 	}
 }
 
-// archivedFile is a file an archive handler put in its archive.
+// archivedFile is a file requested for an archive, with the name it gets in
+// the archive.
 type archivedFile struct {
-	token, filename string
+	token, filename, name string
 }
 
-// countDownloads counts one download for each file.
-func (s *Server) countDownloads(ctx context.Context, files []archivedFile) {
-	for _, f := range files {
-		if _, err := s.checkMetadata(ctx, f.token, f.filename, true); err != nil {
-			s.logger.Printf("Error metadata: %s", err.Error())
-		}
+// prepareArchive picks the requested files that an archive can serve, and
+// counts a download for each of them before any of the archive is written.
+// It locks all the files at once and keeps them locked until the counts are
+// saved, so two archive requests cannot both serve a file that has a single
+// download left. Files that are missing or can no longer be downloaded are
+// left out; if the counts cannot be saved, the whole request fails.
+func (s *Server) prepareArchive(ctx context.Context, requested []archivedFile) ([]archivedFile, error) {
+	keys := make([]string, len(requested))
+	for i, f := range requested {
+		keys[i] = path.Join(f.token, f.filename)
 	}
+
+	unlock := s.lockFiles(keys)
+	defer unlock()
+
+	var archived []archivedFile
+	var downloads []download
+	seen := map[string]bool{}
+
+	for i, f := range requested {
+		if seen[keys[i]] {
+			continue
+		}
+		seen[keys[i]] = true
+
+		metadata, err := s.readMetadata(ctx, f.token, f.filename)
+		if err != nil {
+			s.logger.Printf("Error metadata: %s", err.Error())
+			continue
+		}
+
+		if _, err := s.storage.Head(ctx, f.token, f.filename); err != nil {
+			if s.storage.IsNotExist(err) {
+				s.logger.Printf("%s", err.Error())
+				continue
+			}
+
+			return nil, err
+		}
+
+		archived = append(archived, f)
+		downloads = append(downloads, download{f.token, f.filename, metadata})
+	}
+
+	if err := s.countDownloads(ctx, downloads); err != nil {
+		return nil, err
+	}
+
+	return archived, nil
 }
 
 func (s *Server) tarGzHandler(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 
 	files := vars["files"]
+
+	var requested []archivedFile
+	for _, key := range strings.Split(files, ",") {
+		key = resolveKey(key, s.proxyPath)
+
+		token := strings.Split(key, "/")[0]
+		filename := sanitize(strings.Split(key, "/")[1])
+
+		requested = append(requested, archivedFile{token, filename, strings.Split(key, "/")[1]})
+	}
+
+	archived, err := s.prepareArchive(r.Context(), requested)
+	if err != nil {
+		s.logger.Printf("%s", err.Error())
+		http.Error(w, "Internal server error.", http.StatusInternalServerError)
+		return
+	}
 
 	tarfilename := fmt.Sprintf("transfersh-%d.tar.gz", uint16(time.Now().UnixNano()))
 
@@ -1116,28 +1230,8 @@ func (s *Server) tarGzHandler(w http.ResponseWriter, r *http.Request) {
 	zw := tar.NewWriter(gw)
 	defer storage.CloseCheck(zw)
 
-	// count a download for every file the archive served, once it was written
-	// without an error response
-	var served []archivedFile
-	failed := false
-	defer func() {
-		if !failed {
-			s.countDownloads(r.Context(), served)
-		}
-	}()
-
-	for _, key := range strings.Split(files, ",") {
-		key = resolveKey(key, s.proxyPath)
-
-		token := strings.Split(key, "/")[0]
-		filename := sanitize(strings.Split(key, "/")[1])
-
-		if _, err := s.checkMetadata(r.Context(), token, filename, false); err != nil {
-			s.logger.Printf("Error metadata: %s", err.Error())
-			continue
-		}
-
-		reader, contentLength, err := s.storage.Get(r.Context(), token, filename, nil)
+	for _, f := range archived {
+		reader, contentLength, err := s.storage.Get(r.Context(), f.token, f.filename, nil)
 		defer storage.CloseCheck(reader)
 
 		if err != nil {
@@ -1147,28 +1241,24 @@ func (s *Server) tarGzHandler(w http.ResponseWriter, r *http.Request) {
 			}
 
 			s.logger.Printf("%s", err.Error())
-			failed = true
 			http.Error(w, "Could not retrieve file.", http.StatusInternalServerError)
 			return
 		}
 
-		header := tarHeader(strings.Split(key, "/")[1], int64(contentLength))
+		header := tarHeader(f.name, int64(contentLength))
 
 		err = zw.WriteHeader(header)
 		if err != nil {
 			s.logger.Printf("%s", err.Error())
-			failed = true
 			http.Error(w, "Internal server error.", http.StatusInternalServerError)
 			return
 		}
 
 		if _, err = io.Copy(zw, reader); err != nil {
 			s.logger.Printf("%s", err.Error())
-			failed = true
 			http.Error(w, "Internal server error.", http.StatusInternalServerError)
 			return
 		}
-		served = append(served, archivedFile{token, filename})
 	}
 }
 
@@ -1176,6 +1266,23 @@ func (s *Server) tarHandler(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 
 	files := vars["files"]
+
+	var requested []archivedFile
+	for _, key := range strings.Split(files, ",") {
+		key = resolveKey(key, s.proxyPath)
+
+		token := strings.Split(key, "/")[0]
+		filename := strings.Split(key, "/")[1]
+
+		requested = append(requested, archivedFile{token, filename, filename})
+	}
+
+	archived, err := s.prepareArchive(r.Context(), requested)
+	if err != nil {
+		s.logger.Printf("%s", err.Error())
+		http.Error(w, "Internal server error.", http.StatusInternalServerError)
+		return
+	}
 
 	tarfilename := fmt.Sprintf("transfersh-%d.tar", uint16(time.Now().UnixNano()))
 
@@ -1185,28 +1292,8 @@ func (s *Server) tarHandler(w http.ResponseWriter, r *http.Request) {
 	zw := tar.NewWriter(w)
 	defer storage.CloseCheck(zw)
 
-	// count a download for every file the archive served, once it was written
-	// without an error response
-	var served []archivedFile
-	failed := false
-	defer func() {
-		if !failed {
-			s.countDownloads(r.Context(), served)
-		}
-	}()
-
-	for _, key := range strings.Split(files, ",") {
-		key = resolveKey(key, s.proxyPath)
-
-		token := strings.Split(key, "/")[0]
-		filename := strings.Split(key, "/")[1]
-
-		if _, err := s.checkMetadata(r.Context(), token, filename, false); err != nil {
-			s.logger.Printf("Error metadata: %s", err.Error())
-			continue
-		}
-
-		reader, contentLength, err := s.storage.Get(r.Context(), token, filename, nil)
+	for _, f := range archived {
+		reader, contentLength, err := s.storage.Get(r.Context(), f.token, f.filename, nil)
 		defer storage.CloseCheck(reader)
 
 		if err != nil {
@@ -1216,28 +1303,24 @@ func (s *Server) tarHandler(w http.ResponseWriter, r *http.Request) {
 			}
 
 			s.logger.Printf("%s", err.Error())
-			failed = true
 			http.Error(w, "Could not retrieve file.", http.StatusInternalServerError)
 			return
 		}
 
-		header := tarHeader(strings.Split(key, "/")[1], int64(contentLength))
+		header := tarHeader(f.name, int64(contentLength))
 
 		err = zw.WriteHeader(header)
 		if err != nil {
 			s.logger.Printf("%s", err.Error())
-			failed = true
 			http.Error(w, "Internal server error.", http.StatusInternalServerError)
 			return
 		}
 
 		if _, err = io.Copy(zw, reader); err != nil {
 			s.logger.Printf("%s", err.Error())
-			failed = true
 			http.Error(w, "Internal server error.", http.StatusInternalServerError)
 			return
 		}
-		served = append(served, archivedFile{token, filename})
 	}
 }
 
@@ -1247,7 +1330,7 @@ func (s *Server) headHandler(w http.ResponseWriter, r *http.Request) {
 	token := vars["token"]
 	filename := vars["filename"]
 
-	metadata, err := s.checkMetadata(r.Context(), token, filename, false)
+	metadata, err := s.checkMetadata(r.Context(), token, filename)
 
 	if err != nil {
 		s.logger.Printf("Error metadata: %s", err.Error())
@@ -1287,7 +1370,12 @@ func (s *Server) getHandler(w http.ResponseWriter, r *http.Request) {
 	token := vars["token"]
 	filename := vars["filename"]
 
-	metadata, err := s.checkMetadata(r.Context(), token, filename, false)
+	// hold the file's lock until the download is counted, so concurrent
+	// requests cannot go over the limit
+	unlock := s.lockFiles([]string{path.Join(token, filename)})
+	defer unlock()
+
+	metadata, err := s.readMetadata(r.Context(), token, filename)
 
 	if err != nil {
 		s.logger.Printf("Error metadata: %s", err.Error())
@@ -1337,14 +1425,6 @@ func (s *Server) getHandler(w http.ResponseWriter, r *http.Request) {
 		disposition = "attachment"
 	}
 
-	remainingDownloads, remainingDays := metadata.remainingLimitHeaderValues()
-
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`%s; filename="%s"`, disposition, filename))
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Remaining-Downloads", remainingDownloads)
-	w.Header().Set("X-Remaining-Days", remainingDays)
-
 	password := r.Header.Get("X-Decrypt-Password")
 	reader, err = attachDecryptionReader(reader, password)
 	if err != nil {
@@ -1354,11 +1434,22 @@ func (s *Server) getHandler(w http.ResponseWriter, r *http.Request) {
 
 	// count the download only once the file can be served, so a failed
 	// request (such as a wrong password) does not use one up
-	if _, err := s.checkMetadata(r.Context(), token, filename, true); err != nil {
+	downloads := []download{{token, filename, metadata}}
+	if err := s.countDownloads(r.Context(), downloads); err != nil {
 		s.logger.Printf("Error metadata: %s", err.Error())
-		http.Error(w, http.StatusText(http.StatusNotFound), http.StatusNotFound)
+		http.Error(w, "Could not save metadata", http.StatusInternalServerError)
 		return
 	}
+	metadata = downloads[0].metadata
+	unlock()
+
+	remainingDownloads, remainingDays := metadata.remainingLimitHeaderValues()
+
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`%s; filename="%s"`, disposition, filename))
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Remaining-Downloads", remainingDownloads)
+	w.Header().Set("X-Remaining-Days", remainingDays)
 
 	if metadata.Encrypted && len(password) > 0 {
 		contentType = metadata.DecryptedContentType

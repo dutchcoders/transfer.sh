@@ -7,11 +7,14 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/dutchcoders/transfer.sh/server/storage"
@@ -296,5 +299,150 @@ func TestMissingFileDoesNotCount(t *testing.T) {
 	}
 	if n := testDownloads(t, st, "gone.txt"); n != 0 {
 		t.Fatalf("missing file: downloads %d, want 0", n)
+	}
+}
+
+// Two archive requests at the same time for a file with one download left:
+// exactly one of them may include it.
+func TestParallelArchivesShareLastDownload(t *testing.T) {
+	for _, ext := range []string{"zip", "tar", "tar.gz"} {
+		srvr, st := newLimitTestServer(t)
+		handler := map[string]http.HandlerFunc{
+			"zip":    srvr.zipHandler,
+			"tar":    srvr.tarHandler,
+			"tar.gz": srvr.tarGzHandler,
+		}[ext]
+		putTestFile(t, st, "once.txt", []byte("once"))
+		putTestMetadata(t, st, "once.txt", metadata{ContentType: "text/plain", MaxDownloads: 1})
+		putTestFile(t, st, "free.txt", []byte("free"))
+		putTestMetadata(t, st, "free.txt", metadata{ContentType: "text/plain", MaxDownloads: -1})
+
+		// the two requests list the files in opposite orders
+		orders := []string{"tok/once.txt,tok/free.txt", "tok/free.txt,tok/once.txt"}
+		bodies := make([][]byte, len(orders))
+		var wg sync.WaitGroup
+		for i, files := range orders {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				req := httptest.NewRequest("GET", "/("+files+")."+ext, nil)
+				req = mux.SetURLVars(req, map[string]string{"files": files})
+				w := httptest.NewRecorder()
+				handler(w, req)
+				if w.Code != http.StatusOK {
+					t.Errorf("%s: status %d, want 200", ext, w.Code)
+				}
+				bodies[i] = w.Body.Bytes()
+			}()
+		}
+		wg.Wait()
+
+		included := 0
+		for _, body := range bodies {
+			names := archiveNames(t, ext, body)
+			if !slices.Contains(names, "free.txt") {
+				t.Fatalf("%s: archive %v has no free.txt", ext, names)
+			}
+			if slices.Contains(names, "once.txt") {
+				included++
+			}
+		}
+		if included != 1 {
+			t.Fatalf("%s: once.txt in %d archives, want 1", ext, included)
+		}
+		if n := testDownloads(t, st, "once.txt"); n != 1 {
+			t.Fatalf("%s: once.txt downloads %d, want 1", ext, n)
+		}
+		if n := testDownloads(t, st, "free.txt"); n != 0 {
+			t.Fatalf("%s: free.txt without a limit downloads %d, want 0", ext, n)
+		}
+	}
+}
+
+// failingPutManyStorage is local storage whose PutMany always fails.
+type failingPutManyStorage struct {
+	*storage.LocalStorage
+}
+
+func (failingPutManyStorage) PutMany(context.Context, []storage.Object) error {
+	return errors.New("put many failed")
+}
+
+// If the counters cannot be saved, the whole request fails and no counter
+// changes.
+func TestFailedCountFailsRequest(t *testing.T) {
+	for _, ext := range []string{"", "zip", "tar", "tar.gz"} {
+		logger := log.New(io.Discard, "", 0)
+		local, err := storage.NewLocalStorage(t.TempDir(), logger)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st := failingPutManyStorage{local}
+		srvr, err := New(UseStorage(st), Logger(logger))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"a.txt", "b.txt"} {
+			putTestFile(t, st, name, []byte(name))
+			putTestMetadata(t, st, name, metadata{ContentType: "text/plain", MaxDownloads: 2})
+		}
+
+		var code int
+		if ext == "" {
+			code = testGet(srvr, "a.txt", "").StatusCode
+		} else {
+			handler := map[string]http.HandlerFunc{
+				"zip":    srvr.zipHandler,
+				"tar":    srvr.tarHandler,
+				"tar.gz": srvr.tarGzHandler,
+			}[ext]
+			files := "tok/a.txt,tok/b.txt"
+			req := httptest.NewRequest("GET", "/("+files+")."+ext, nil)
+			req = mux.SetURLVars(req, map[string]string{"files": files})
+			w := httptest.NewRecorder()
+			handler(w, req)
+			code = w.Code
+		}
+
+		if code != http.StatusInternalServerError {
+			t.Fatalf("%q: status %d, want 500", ext, code)
+		}
+		for _, name := range []string{"a.txt", "b.txt"} {
+			if n := testDownloads(t, st, name); n != 0 {
+				t.Fatalf("%q: %s downloads %d, want 0", ext, name, n)
+			}
+		}
+	}
+}
+
+// LocalStorage.PutMany writes every file, and replaces files that exist.
+func TestLocalPutMany(t *testing.T) {
+	st, err := storage.NewLocalStorage(t.TempDir(), log.New(io.Discard, "", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	putTestFile(t, st, "a.txt", []byte("old"))
+
+	err = st.PutMany(context.Background(), []storage.Object{
+		{Token: "tok", Filename: "a.txt", Content: []byte("new a")},
+		{Token: "other", Filename: "b.txt", Content: []byte("new b")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, f := range []struct{ token, filename, content string }{
+		{"tok", "a.txt", "new a"},
+		{"other", "b.txt", "new b"},
+	} {
+		r, _, err := st.Get(context.Background(), f.token, f.filename, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _ := io.ReadAll(r)
+		storage.CloseCheck(r)
+		if string(got) != f.content {
+			t.Fatalf("%s/%s: %q, want %q", f.token, f.filename, got, f.content)
+		}
 	}
 }
