@@ -39,6 +39,7 @@ import (
 	"html"
 	htmlTemplate "html/template"
 	"io"
+	"math"
 	"mime"
 	"net"
 	"net/http"
@@ -544,7 +545,12 @@ func (s *Server) postHandler(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 
-			metadata := metadataForRequest(contentType, contentLength, s.randomTokenLength, r)
+			metadata, err := metadataForRequest(contentType, contentLength, s.randomTokenLength, r)
+			if err != nil {
+				s.logger.Print("Invalid MaxDate")
+				http.Error(w, invalidMaxDaysMessage, http.StatusBadRequest)
+				return
+			}
 
 			buffer := &bytes.Buffer{}
 			if err := json.NewEncoder(buffer).Encode(metadata); err != nil {
@@ -621,7 +627,15 @@ type metadata struct {
 	DecryptedContentType string
 }
 
-func metadataForRequest(contentType string, contentLength int64, randomTokenLength int, r *http.Request) metadata {
+// maxDays is the largest Max-Days value that still fits in a time.Duration
+// (about 292 years). Larger values overflow when converted to a duration.
+const maxDays = math.MaxInt64 / int64(24*time.Hour)
+
+const invalidMaxDaysMessage = "Invalid MaxDate, make sure Max-Days is smaller than 290 years"
+
+var errInvalidMaxDays = errors.New("invalid Max-Days")
+
+func metadataForRequest(contentType string, contentLength int64, randomTokenLength int, r *http.Request) (metadata, error) {
 	metadata := metadata{
 		ContentType:   strings.ToLower(contentType),
 		ContentLength: contentLength,
@@ -639,6 +653,8 @@ func metadataForRequest(contentType string, contentLength int64, randomTokenLeng
 
 	if v := r.Header.Get("Max-Days"); v == "" {
 	} else if v, err := strconv.Atoi(v); err != nil {
+	} else if v < 1 || int64(v) > maxDays {
+		return metadata, errInvalidMaxDays
 	} else {
 		metadata.MaxDate = time.Now().Add(time.Hour * 24 * time.Duration(v))
 	}
@@ -651,7 +667,7 @@ func metadataForRequest(contentType string, contentLength int64, randomTokenLeng
 		metadata.Encrypted = false
 	}
 
-	return metadata
+	return metadata, nil
 }
 
 func (s *Server) putHandler(w http.ResponseWriter, r *http.Request) {
@@ -728,16 +744,17 @@ func (s *Server) putHandler(w http.ResponseWriter, r *http.Request) {
 
 	token := token(s.randomTokenLength)
 
-	metadata := metadataForRequest(contentType, contentLength, s.randomTokenLength, r)
+	metadata, err := metadataForRequest(contentType, contentLength, s.randomTokenLength, r)
+	if err != nil {
+		s.logger.Print("Invalid MaxDate")
+		http.Error(w, invalidMaxDaysMessage, http.StatusBadRequest)
+		return
+	}
 
 	buffer := &bytes.Buffer{}
 	if err := json.NewEncoder(buffer).Encode(metadata); err != nil {
 		s.logger.Printf("%s", err.Error())
 		http.Error(w, "Could not encode metadata", http.StatusInternalServerError)
-		return
-	} else if !metadata.MaxDate.IsZero() && time.Now().After(metadata.MaxDate) {
-		s.logger.Print("Invalid MaxDate")
-		http.Error(w, "Invalid MaxDate, make sure Max-Days is smaller than 290 years", http.StatusBadRequest)
 		return
 	} else if err := s.storage.Put(r.Context(), token, fmt.Sprintf("%s.metadata", filename), buffer, "text/json", uint64(buffer.Len())); err != nil {
 		s.logger.Printf("%s", err.Error())
@@ -747,7 +764,7 @@ func (s *Server) putHandler(w http.ResponseWriter, r *http.Request) {
 
 	s.logger.Printf("Uploading %s %s %d %s", token, filename, contentLength, contentType)
 
-	reader, err := attachEncryptionReader(reader, r.Header.Get("X-Encrypt-Password"))
+	reader, err = attachEncryptionReader(reader, r.Header.Get("X-Encrypt-Password"))
 	if err != nil {
 		http.Error(w, "Could not crypt file", http.StatusInternalServerError)
 		return
