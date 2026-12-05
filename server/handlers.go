@@ -75,6 +75,17 @@ import (
 
 const getPathPart = "get"
 
+// maxDays is the largest Max-Days value that can be turned into an expiry
+// date: metadata.MaxDate is computed with time.Time.Add, which takes a
+// time.Duration, and a time.Duration counts nanoseconds in an int64. The
+// whole range of that type is 106751 days, about 292 years, which is the
+// limit the existing error message already mentions.
+const maxDays = int64(time.Duration(math.MaxInt64) / (24 * time.Hour))
+
+const invalidMaxDaysMessage = "Invalid MaxDate, make sure Max-Days is smaller than 290 years"
+
+var errInvalidMaxDays = errors.New("invalid Max-Days")
+
 var (
 	htmlTemplates = initHTMLTemplates()
 	textTemplates = initTextTemplates()
@@ -627,14 +638,6 @@ type metadata struct {
 	DecryptedContentType string
 }
 
-// maxDays is the largest Max-Days value that still fits in a time.Duration
-// (about 292 years). Larger values overflow when converted to a duration.
-const maxDays = math.MaxInt64 / int64(24*time.Hour)
-
-const invalidMaxDaysMessage = "Invalid MaxDate, make sure Max-Days is smaller than 290 years"
-
-var errInvalidMaxDays = errors.New("invalid Max-Days")
-
 func metadataForRequest(contentType string, contentLength int64, randomTokenLength int, r *http.Request) (metadata, error) {
 	metadata := metadata{
 		ContentType:   strings.ToLower(contentType),
@@ -651,6 +654,9 @@ func metadataForRequest(contentType string, contentLength int64, randomTokenLeng
 		metadata.MaxDownloads = v
 	}
 
+	// strconv.Atoi only fails for values outside the range of an int, so a
+	// day count such as 106752 parses fine and only overflows below, when it
+	// is multiplied into a time.Duration.
 	if v := r.Header.Get("Max-Days"); v == "" {
 	} else if v, err := strconv.Atoi(v); err != nil {
 	} else if v < 1 || int64(v) > maxDays {
