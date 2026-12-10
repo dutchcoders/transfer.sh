@@ -1060,6 +1060,17 @@ func (s *Server) zipHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// tarHeader describes a bundled file as a readable regular file: without a
+// mode, tar extracts it as mode 0000.
+func tarHeader(name string, size int64) *tar.Header {
+	return &tar.Header{
+		Typeflag: tar.TypeReg,
+		Name:     name,
+		Size:     size,
+		Mode:     0o644,
+	}
+}
+
 func (s *Server) tarGzHandler(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 
@@ -1101,10 +1112,7 @@ func (s *Server) tarGzHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		header := &tar.Header{
-			Name: strings.Split(key, "/")[1],
-			Size: int64(contentLength),
-		}
+		header := tarHeader(strings.Split(key, "/")[1], int64(contentLength))
 
 		err = zw.WriteHeader(header)
 		if err != nil {
@@ -1159,10 +1167,7 @@ func (s *Server) tarHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		header := &tar.Header{
-			Name: strings.Split(key, "/")[1],
-			Size: int64(contentLength),
-		}
+		header := tarHeader(strings.Split(key, "/")[1], int64(contentLength))
 
 		err = zw.WriteHeader(header)
 		if err != nil {
