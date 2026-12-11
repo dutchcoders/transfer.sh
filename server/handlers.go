@@ -39,6 +39,7 @@ import (
 	"html"
 	htmlTemplate "html/template"
 	"io"
+	"math"
 	"mime"
 	"net"
 	"net/http"
@@ -73,6 +74,17 @@ import (
 )
 
 const getPathPart = "get"
+
+// maxDays is the largest Max-Days value that can be turned into an expiry
+// date: metadata.MaxDate is computed with time.Time.Add, which takes a
+// time.Duration, and a time.Duration counts nanoseconds in an int64. The
+// whole range of that type is 106751 days, about 292 years, which is the
+// limit the existing error message already mentions.
+const maxDays = int64(time.Duration(math.MaxInt64) / (24 * time.Hour))
+
+const invalidMaxDaysMessage = "Invalid MaxDate, make sure Max-Days is smaller than 290 years"
+
+var errInvalidMaxDays = errors.New("invalid Max-Days")
 
 var (
 	htmlTemplates = initHTMLTemplates()
@@ -544,7 +556,12 @@ func (s *Server) postHandler(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 
-			metadata := metadataForRequest(contentType, contentLength, s.randomTokenLength, r)
+			metadata, err := metadataForRequest(contentType, contentLength, s.randomTokenLength, r)
+			if err != nil {
+				s.logger.Print("Invalid MaxDate")
+				http.Error(w, invalidMaxDaysMessage, http.StatusBadRequest)
+				return
+			}
 
 			buffer := &bytes.Buffer{}
 			if err := json.NewEncoder(buffer).Encode(metadata); err != nil {
@@ -621,7 +638,7 @@ type metadata struct {
 	DecryptedContentType string
 }
 
-func metadataForRequest(contentType string, contentLength int64, randomTokenLength int, r *http.Request) metadata {
+func metadataForRequest(contentType string, contentLength int64, randomTokenLength int, r *http.Request) (metadata, error) {
 	metadata := metadata{
 		ContentType:   strings.ToLower(contentType),
 		ContentLength: contentLength,
@@ -637,8 +654,13 @@ func metadataForRequest(contentType string, contentLength int64, randomTokenLeng
 		metadata.MaxDownloads = v
 	}
 
+	// strconv.Atoi only fails for values outside the range of an int, so a
+	// day count such as 106752 parses fine and only overflows below, when it
+	// is multiplied into a time.Duration.
 	if v := r.Header.Get("Max-Days"); v == "" {
 	} else if v, err := strconv.Atoi(v); err != nil {
+	} else if v < 1 || int64(v) > maxDays {
+		return metadata, errInvalidMaxDays
 	} else {
 		metadata.MaxDate = time.Now().Add(time.Hour * 24 * time.Duration(v))
 	}
@@ -651,7 +673,7 @@ func metadataForRequest(contentType string, contentLength int64, randomTokenLeng
 		metadata.Encrypted = false
 	}
 
-	return metadata
+	return metadata, nil
 }
 
 func (s *Server) putHandler(w http.ResponseWriter, r *http.Request) {
@@ -728,16 +750,17 @@ func (s *Server) putHandler(w http.ResponseWriter, r *http.Request) {
 
 	token := token(s.randomTokenLength)
 
-	metadata := metadataForRequest(contentType, contentLength, s.randomTokenLength, r)
+	metadata, err := metadataForRequest(contentType, contentLength, s.randomTokenLength, r)
+	if err != nil {
+		s.logger.Print("Invalid MaxDate")
+		http.Error(w, invalidMaxDaysMessage, http.StatusBadRequest)
+		return
+	}
 
 	buffer := &bytes.Buffer{}
 	if err := json.NewEncoder(buffer).Encode(metadata); err != nil {
 		s.logger.Printf("%s", err.Error())
 		http.Error(w, "Could not encode metadata", http.StatusInternalServerError)
-		return
-	} else if !metadata.MaxDate.IsZero() && time.Now().After(metadata.MaxDate) {
-		s.logger.Print("Invalid MaxDate")
-		http.Error(w, "Invalid MaxDate, make sure Max-Days is smaller than 290 years", http.StatusBadRequest)
 		return
 	} else if err := s.storage.Put(r.Context(), token, fmt.Sprintf("%s.metadata", filename), buffer, "text/json", uint64(buffer.Len())); err != nil {
 		s.logger.Printf("%s", err.Error())
@@ -747,7 +770,7 @@ func (s *Server) putHandler(w http.ResponseWriter, r *http.Request) {
 
 	s.logger.Printf("Uploading %s %s %d %s", token, filename, contentLength, contentType)
 
-	reader, err := attachEncryptionReader(reader, r.Header.Get("X-Encrypt-Password"))
+	reader, err = attachEncryptionReader(reader, r.Header.Get("X-Encrypt-Password"))
 	if err != nil {
 		http.Error(w, "Could not crypt file", http.StatusInternalServerError)
 		return
