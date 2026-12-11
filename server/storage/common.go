@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -96,6 +97,8 @@ type Storage interface {
 	Head(ctx context.Context, token string, filename string) (contentLength uint64, err error)
 	// Put saves a file on storage
 	Put(ctx context.Context, token string, filename string, reader io.Reader, contentType string, contentLength uint64) error
+	// PutMany saves several small files on storage in one call
+	PutMany(ctx context.Context, objects []Object) error
 	// Delete removes a file from storage
 	Delete(ctx context.Context, token string, filename string) error
 	// IsNotExist indicates if a file doesn't exist on storage
@@ -106,6 +109,26 @@ type Storage interface {
 	IsRangeSupported() bool
 	// Type returns the storage type
 	Type() string
+}
+
+// Object is a file whose content is already in memory, saved with PutMany
+type Object struct {
+	Token       string
+	Filename    string
+	ContentType string
+	Content     []byte
+}
+
+// putEach saves the objects one by one with Put, for storages that have no
+// way to write several objects in one request. It stops at the first error.
+func putEach(ctx context.Context, s Storage, objects []Object) error {
+	for _, o := range objects {
+		if err := s.Put(ctx, o.Token, o.Filename, bytes.NewReader(o.Content), o.ContentType, uint64(len(o.Content))); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 func CloseCheck(c io.Closer) {
