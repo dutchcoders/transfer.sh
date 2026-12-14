@@ -135,4 +135,49 @@ func (s *LocalStorage) Put(_ context.Context, token string, filename string, rea
 	return nil
 }
 
+// PutMany saves several files on storage. Each one is written to a temporary
+// file first, and only when all of them are written are they renamed into
+// place, so a failed write leaves every existing file as it was.
+func (s *LocalStorage) PutMany(_ context.Context, objects []Object) error {
+	var temps []string
+	defer func() {
+		for _, temp := range temps {
+			_ = os.Remove(temp)
+		}
+	}()
+
+	for _, o := range objects {
+		path := filepath.Join(s.basedir, o.Token)
+
+		if err := os.MkdirAll(path, 0700); err != nil && !os.IsExist(err) {
+			return err
+		}
+
+		f, err := os.CreateTemp(path, ".tmp-*")
+		if err != nil {
+			return err
+		}
+		temps = append(temps, f.Name())
+
+		if _, err = f.Write(o.Content); err != nil {
+			_ = f.Close()
+			return err
+		}
+
+		if err = f.Close(); err != nil {
+			return err
+		}
+	}
+
+	for i, o := range objects {
+		if err := os.Rename(temps[i], filepath.Join(s.basedir, o.Token, o.Filename)); err != nil {
+			return err
+		}
+	}
+
+	temps = nil
+
+	return nil
+}
+
 func (s *LocalStorage) IsRangeSupported() bool { return true }

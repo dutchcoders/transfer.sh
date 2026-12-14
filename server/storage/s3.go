@@ -182,6 +182,11 @@ func (s *S3Storage) Put(ctx context.Context, token string, filename string, read
 	return
 }
 
+// PutMany saves several files on storage, one after the other
+func (s *S3Storage) PutMany(ctx context.Context, objects []Object) error {
+	return putEach(ctx, s, objects)
+}
+
 func (s *S3Storage) IsRangeSupported() bool { return true }
 
 func getAwsConfig(ctx context.Context, credentialsType, accessKey, secretKey string) (aws.Config, error) {

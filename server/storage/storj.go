@@ -156,6 +156,11 @@ func (s *StorjStorage) Put(ctx context.Context, token string, filename string, r
 	return err
 }
 
+// PutMany saves several files on storage, one after the other
+func (s *StorjStorage) PutMany(ctx context.Context, objects []Object) error {
+	return putEach(ctx, s, objects)
+}
+
 func (s *StorjStorage) IsRangeSupported() bool { return true }
 
 // IsNotExist indicates if a file doesn't exist on storage
