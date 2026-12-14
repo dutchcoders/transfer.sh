@@ -82,9 +82,9 @@ const getPathPart = "get"
 // limit the existing error message already mentions.
 const maxDays = int64(time.Duration(math.MaxInt64) / (24 * time.Hour))
 
-const invalidMaxDaysMessage = "Invalid MaxDate, make sure Max-Days is smaller than 290 years"
-
-var errInvalidMaxDays = errors.New("invalid Max-Days")
+// errInvalidMaxDays is returned by metadataForRequest. Its text is sent to
+// the client as the 400 body, so it is the same message as before.
+var errInvalidMaxDays = errors.New("Invalid MaxDate, make sure Max-Days is smaller than 290 years") //nolint:staticcheck // ST1005: user facing message
 
 var (
 	htmlTemplates = initHTMLTemplates()
@@ -558,8 +558,8 @@ func (s *Server) postHandler(w http.ResponseWriter, r *http.Request) {
 
 			metadata, err := metadataForRequest(contentType, contentLength, s.randomTokenLength, r)
 			if err != nil {
-				s.logger.Print("Invalid MaxDate")
-				http.Error(w, invalidMaxDaysMessage, http.StatusBadRequest)
+				s.logger.Print(err)
+				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
 
@@ -752,8 +752,8 @@ func (s *Server) putHandler(w http.ResponseWriter, r *http.Request) {
 
 	metadata, err := metadataForRequest(contentType, contentLength, s.randomTokenLength, r)
 	if err != nil {
-		s.logger.Print("Invalid MaxDate")
-		http.Error(w, invalidMaxDaysMessage, http.StatusBadRequest)
+		s.logger.Print(err)
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 
