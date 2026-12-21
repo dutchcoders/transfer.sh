@@ -491,7 +491,7 @@ func (s *Server) postHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	fileToken := fileToken(s.randomTokenLength, s.logger)
+	fileToken := token(s.randomTokenLength, s.logger)
 	
 	w.Header().Set("Content-Type", "text/plain")
 
@@ -750,7 +750,7 @@ func (s *Server) putHandler(w http.ResponseWriter, r *http.Request) {
 
 	fileToken := token(s.randomTokenLength, s.logger)
 
-	metadata, err := metadataForRequest(contentType, contentLength, token(s.randomTokenLength * 2, logger), r)
+	metadata, err := metadataForRequest(contentType, contentLength, token(s.randomTokenLength * 2, s.logger), r)
 	if err != nil {
 		s.logger.Print(err)
 		http.Error(w, err.Error(), http.StatusBadRequest)
