@@ -46,7 +46,7 @@ func token(length int, logger *log.Logger) string {
 	for i := 0; i < length; i++ {
 		if !fallenBackToMathRand {
 			var x *big.Int
-			x, err = cryptorand.Int(rand.Reader, big.NewInt(int64(len(SYMBOLS))))
+			x, err = cryptorand.Int(cryptorand.Reader, big.NewInt(int64(len(SYMBOLS))))
 			if err == nil {
 				result[i] = SYMBOLS[x.Int64()]
 				
@@ -57,7 +57,7 @@ func token(length int, logger *log.Logger) string {
 
 		// fallback to math rand
 		if fallenBackToMathRand { 
-			x := int64(mathrand.Intn(len(SYMBOLS) - 1))
+			x := int64(theRand.Intn(len(SYMBOLS) - 1))
 			result[i] = SYMBOLS[x]
 		}
 	}
