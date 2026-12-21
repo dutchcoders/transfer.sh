@@ -39,7 +39,6 @@ import (
 	"html"
 	htmlTemplate "html/template"
 	"io"
-	"log"
 	"math"
 	"mime"
 	"net"
