@@ -28,7 +28,6 @@ import (
 	cryptorand "crypto/rand"
 	"log"
 	"math/big"
-	mathrand "math/rand"
 )
 
 const (
