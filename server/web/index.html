@@ -111,11 +111,11 @@
 
                 </div>
                 <div id="terminal" class="terminal">
-                    <code class="code-wrapper"><span class="code-title"># Upload using cURL</span>
+                    <code class="code-wrapper"><span class="code-title">{{.T.Tr "index.code_upload_curl"}}</span>
                         $ curl --upload-file ./hello.txt {{.WebAddress}}hello.txt
                         {{.WebAddress}}{{.SampleToken}}/hello.txt
 
-                        <span class="code-title"># Using the shell function</span>
+                        <span class="code-title">{{.T.Tr "index.code_shell_function"}}</span>
                         $ transfer hello.txt
                         ##################################################### 100.0%
                         {{.WebAddress}}{{.SampleToken2}}/hello.txt
@@ -123,7 +123,7 @@
                 </div>
                 <div id="web">
                     <code class="code-wrapper">
-                        <span class="code-title"># Upload from web</span>
+                        <span class="code-title">{{.T.Tr "index.code_upload_web"}}</span>
                         {{.T.Tr "index.drag_files"}} <a class="browse" href="#">{{.T.Tr "index.click_browse"}}</a>
                     </code>
                     <input type="file" multiple="multiple" style='display: none;' />
@@ -134,7 +134,7 @@
                     <div class='all-files'>
                         <br>
                         <div>
-                            <span class="code-title"># Download all your files</span>
+                            <span class="code-title">{{.T.Tr "index.code_download_all"}}</span>
                             <br/>
                             <br/>
                             <a class="download-zip btn-cta" href="#">zip</a> <a class="download-tar btn-cta" href="#">tar.gz</a>
@@ -215,14 +215,14 @@
 
                 </div>
                 <div class="terminal">
-                    <code class="code-wrapper"><span class="code-title"># Uploading is easy using curl</span>
+                    <code class="code-wrapper"><span class="code-title">{{.T.Tr "index.code_upload_easy"}}</span>
                         $ curl --upload-file ./hello.txt {{.WebAddress}}hello.txt
                     {{.WebAddress}}{{.SampleToken}}/hello.txt
 
                         $ curl -H "Max-Downloads: 1" -H "Max-Days: 5" --upload-file ./hello.txt {{.WebAddress}}hello.txt
                     {{.WebAddress}}{{.SampleToken}}/hello.txt
 
-                        <span class="code-title"># Download the file</span>
+                        <span class="code-title">{{.T.Tr "index.code_download_file"}}</span>
                         $ curl {{.WebAddress}}{{.SampleToken}}/hello.txt -o hello.txt
                     </code>
                 </div>
@@ -232,10 +232,10 @@
                 <div class="terminal-top">
                 </div>
                 <div class="terminal">
-                    <code class="code-wrapper"><span class="code-title"># Add this to .bashrc or .zshrc or its equivalent</span>
+                    <code class="code-wrapper"><span class="code-title">{{.T.Tr "index.code_bashrc_add"}}</span>
                         transfer(){ if [ $# -eq 0 ];then echo &quot;No arguments specified.\nUsage:\n  transfer &lt;file|directory&gt;\n  ... | transfer &lt;file_name&gt;&quot;&gt;&amp;2;return 1;fi;if tty -s;then file=&quot;$1&quot;;file_name=$(basename &quot;$file&quot;);if [ ! -e &quot;$file&quot; ];then echo &quot;$file: No such file or directory&quot;&gt;&amp;2;return 1;fi;if [ -d &quot;$file&quot; ];then file_name=&quot;$file_name.zip&quot; ,;(cd &quot;$file&quot;&amp;&amp;zip -r -q - .)|curl --progress-bar --upload-file &quot;-&quot; &quot;{{.WebAddress}}$file_name&quot;|tee /dev/null,;else cat &quot;$file&quot;|curl --progress-bar --upload-file &quot;-&quot; &quot;{{.WebAddress}}$file_name&quot;|tee /dev/null;fi;else file_name=$1;curl --progress-bar --upload-file &quot;-&quot; &quot;{{.WebAddress}}$file_name&quot;|tee /dev/null;fi;}
 
-                        <span class="code-title"># Now you can use transfer function</span>
+                        <span class="code-title">{{.T.Tr "index.code_transfer_use"}}</span>
                         $ transfer hello.txt
                     </code>
                 </div>
@@ -255,7 +255,7 @@
                         <code class="code-wrapper">
                             $ curl -i -F filedata=@/tmp/hello.txt -F filedata=@/tmp/hello2.txt {{.WebAddress}}
 
-                            <span class="code-title"># Combining downloads as zip or tar archive</span>
+                            <span class="code-title">{{.T.Tr "index.code_combine"}}</span>
                             $ curl {{.WebAddress}}({{.SampleToken}}/hello.txt,{{.SampleToken2}}/world.txt).tar.gz
                             $ curl {{.WebAddress}}({{.SampleToken}}/hello.txt,{{.SampleToken2}}/world.txt).zip
                         </code>
@@ -268,10 +268,10 @@
                     <div class="terminal-top">
                     </div>
                     <div class="terminal">
-                        <code class="code-wrapper"><span class="code-title"># Encrypt files with password using gpg</span>
+                        <code class="code-wrapper"><span class="code-title">{{.T.Tr "index.code_gpg_encrypt"}}</span>
                             $ cat /tmp/hello.txt|gpg -ac -o-|curl -X PUT --upload-file "-" {{.WebAddress}}test.txt
 
-                            <span class="code-title"># Download and decrypt</span>
+                            <span class="code-title">{{.T.Tr "index.code_download_decrypt"}}</span>
                             $ curl {{.WebAddress}}{{.SampleToken}}/test.txt|gpg -o- > /tmp/hello.txt
                         </code>
                     </div>
@@ -284,11 +284,11 @@
                     <div class="terminal-top">
                     </div>
                     <div class="terminal">
-                        <code class="code-wrapper"><span class="code-title"># Scan for malware or viruses using Clamav</span>
+                        <code class="code-wrapper"><span class="code-title">{{.T.Tr "index.code_clamav"}}</span>
                             $ wget http://www.eicar.org/download/eicar.com
                             $ curl -X PUT --upload-file ./eicar.com {{.WebAddress}}eicar.com/scan
 
-                            <span class="code-title"># Upload malware to VirusTotal, get a permalink in return</span>
+                            <span class="code-title">{{.T.Tr "index.code_virustotal"}}</span>
                             $ curl -X PUT --upload-file nhgbhhj {{.WebAddress}}test.txt/virustotal
                         </code>
                     </div>
@@ -298,7 +298,7 @@
                     <div class="terminal-top">
                     </div>
                     <div class="terminal">
-                        <code class="code-wrapper"><span class="code-title"># Backup, encrypt and transfer</span>
+                        <code class="code-wrapper"><span class="code-title">{{.T.Tr "index.code_mysql"}}</span>
                             $ mysqldump --all-databases|gzip|gpg -ac -o-|curl -X PUT --upload-file "-" {{.WebAddress}}test.txt</code>
                     </div>
                 </div>
@@ -309,7 +309,7 @@
                     <div class="terminal-top">
                     </div>
                     <div class="terminal">
-                        <code class="code-wrapper"><span class="code-title"># Transfer and send email with link (uses shell function)</span>
+                        <code class="code-wrapper"><span class="code-title">{{.T.Tr "index.code_email"}}</span>
                             $ transfer /tmp/hello.txt | mail -s "Hello World" user@yourmaildomain.com
                         </code>
                     </div>
@@ -319,11 +319,11 @@
                     <div class="terminal-top">
                     </div>
                     <div class="terminal">
-                        <code class="code-wrapper"><span class="code-title"># Import keys from keybase</span>
+                        <code class="code-wrapper"><span class="code-title">{{.T.Tr "index.code_keybase_import"}}</span>
                             $ keybase track [them]
-                            <span class="code-title"># Encrypt for recipient(s)</span>
+                            <span class="code-title">{{.T.Tr "index.code_keybase_encrypt"}}</span>
                             $ cat somebackupfile.tar.gz | keybase encrypt [them] | curl --upload-file '-' {{.WebAddress}}test.txt
-                            <span class="code-title"># Decrypt</span>
+                            <span class="code-title">{{.T.Tr "index.code_keybase_decrypt"}}</span>
                             $ curl {{.WebAddress}}{{.SampleToken}}/test.md |keybase decrypt
                         </code>
                     </div>
@@ -345,7 +345,7 @@
                     <div class="terminal-top">
                     </div>
                     <div class="terminal">
-                        <code class="code-wrapper"><span class="code-title"># grep syslog for pound and transfer</span>
+                        <code class="code-wrapper"><span class="code-title">{{.T.Tr "index.code_pound"}}</span>
                             $ cat /var/log/syslog|grep pound|curl --upload-file - {{.WebAddress}}pound.log
                         </code>
                     </div>
@@ -358,7 +358,7 @@
                     <div class="terminal-top">
                     </div>
                     <div class="terminal">
-                        <code class="code-wrapper"><span class="code-title"># Upload using Powershell</span>
+                        <code class="code-wrapper"><span class="code-title">{{.T.Tr "index.code_powershell"}}</span>
                             PS H:\&gt; invoke-webrequest -method put -infile .\file.txt {{.WebAddress}}file.txt
                         </code>
                     </div>
@@ -384,9 +384,9 @@
                         <code class="code-wrapper">
                             <span class="code-title"># transfersh-cli (https://github.com/tanrax/transfersh-cli)</span>
                             $ transfersh photos.zip
-                            <span class="code-title"># Uploading file</span>
-                            <span class="code-title"># Download from here: {{.WebAddress}}{{.SampleToken}}/photos.zip</span>
-                            <span class="code-title"># It has also been copied to the clipboard!</span>
+                            <span class="code-title">{{.T.Tr "index.code_python_upload"}}</span>
+                            <span class="code-title">{{.T.TF "index.code_python_download" .WebAddress .SampleToken}}</span>
+                            <span class="code-title">{{.T.Tr "index.code_python_clipboard"}}</span>
                         </code>
                     </div>
                 </div>
@@ -395,10 +395,10 @@
                     <div class="terminal-top">
                     </div>
                     <div class="terminal">
-                        <code class="code-wrapper"><span class="code-title"># Encrypt files with password using openssl</span>
+                        <code class="code-wrapper"><span class="code-title">{{.T.Tr "index.code_openssl_encrypt"}}</span>
                             $ cat /tmp/hello.txt|openssl aes-256-cbc -pbkdf2 -e|curl -X PUT --upload-file "-" {{.WebAddress}}test.txt
 
-                            <span class="code-title"># Download and decrypt</span>
+                            <span class="code-title">{{.T.Tr "index.code_download_decrypt"}}</span>
                             $ curl {{.WebAddress}}{{.SampleToken}}/test.txt|openssl aes-256-cbc -pbkdf2 -d > /tmp/hello.txt
                         </code>
                     </div>
@@ -411,7 +411,7 @@
                     <div class="terminal-top">
                     </div>
                     <div class="terminal">
-                        <code class="code-wrapper"><span class="code-title">#Save this as transfer.cmd in Windows 10 (which has curl.exe)</span>
+                        <code class="code-wrapper"><span class="code-title">{{.T.Tr "index.code_windows_save"}}</span>
 @echo off
 setlocal EnableDelayedExpansion EnableExtensions
 goto main
@@ -453,7 +453,7 @@ goto main
                     <div class="terminal-top">
                     </div>
                     <div class="terminal">
-                        <code class="code-wrapper"><span class="code-title"># Your awesome sample will be put here</span>
+                        <code class="code-wrapper"><span class="code-title">{{.T.Tr "index.code_send_example"}}</span>
                         </code>
                     </div>
                 </div>
