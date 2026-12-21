@@ -42,7 +42,7 @@ func NewGDriveStorage(ctx context.Context, clientJSONFilepath string, localConfi
 	}
 
 	// If modifying these scopes, delete your previously saved client_secret.json.
-	config, err := google.ConfigFromJSON(b, drive.DriveScope, drive.DriveMetadataScope)
+	config, err := google.ConfigFromJSON(b, drive.DriveFileScope)
 	if err != nil {
 		return nil, err
 	}
@@ -104,8 +104,8 @@ func (s *GDrive) list(nextPageToken string, q string) (*drive.FileList, error) {
 }
 
 func (s *GDrive) findID(filename string, token string) (string, error) {
-	filename = strings.Replace(filename, `'`, `\'`, -1)
-	filename = strings.Replace(filename, `"`, `\"`, -1)
+	filename = strings.ReplaceAll(filename, `'`, `\'`)
+	filename = strings.ReplaceAll(filename, `"`, `\"`)
 
 	fileID, tokenID, nextPageToken := "", "", ""
 
