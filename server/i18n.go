@@ -16,7 +16,7 @@ import (
 const DefaultLanguage = "en"
 
 // supportedLanguages lists the languages the web UI is translated into.
-var supportedLanguages = []string{"en", "fr", "es", "de", "zh", "ar"}
+var supportedLanguages = []string{"en", "fr", "es", "de", "zh", "ar", "pt", "it", "ru"}
 
 // rtlLanguages are written right-to-left and get dir="rtl" on the document.
 var rtlLanguages = map[string]bool{"ar": true}

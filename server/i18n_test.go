@@ -45,10 +45,12 @@ func TestLanguageFromHeader(t *testing.T) {
 		{"zh-Hant-TW", "zh"},
 		{"ar", "ar"},
 		{"es-MX,es;q=0.9", "es"},
+		{"pt-BR,pt;q=0.9", "pt"},
+		{"it-IT,it;q=0.9", "it"},
+		{"ru-RU,ru;q=0.9", "ru"},
 		{"de,en;q=0.8", "de"},
 		{"en;q=0,fr;q=0.5", "fr"},
-		{"pt-BR,pt;q=0.9", DefaultLanguage},
-		{"ru,uk", DefaultLanguage},
+		{"nl-BR,nl;q=0.9", DefaultLanguage},
 		{"!!!", DefaultLanguage},
 		{"fr;q=abc", DefaultLanguage},
 	}
@@ -91,12 +93,12 @@ func TestTranslator(t *testing.T) {
 	}
 
 	// Unsupported languages fall back to the default language.
-	pt := NewTranslator("pt")
-	if pt.Lang != DefaultLanguage {
-		t.Errorf("Lang = %q, want %q", pt.Lang, DefaultLanguage)
+	nl := NewTranslator("nl")
+	if nl.Lang != DefaultLanguage {
+		t.Errorf("Lang = %q, want %q", nl.Lang, DefaultLanguage)
 	}
 
-	if got := pt.Tr("nav.home"); got != "home" {
+	if got := nl.Tr("nav.home"); got != "home" {
 		t.Errorf("Tr = %q, want %q", got, "home")
 	}
 }
@@ -240,8 +242,26 @@ func TestIndexTemplateLocalized(t *testing.T) {
 	}
 }
 
+func TestIndexTemplateNewLanguages(t *testing.T) {
+	cases := map[string]string{
+		"pt": "Compartilhamento de arquivos fácil pela linha de comando",
+		"it": "Condivisione di file facile dalla riga di comando",
+		"ru": "Простой обмен файлами через командную строку",
+	}
+
+	for lang, want := range cases {
+		body := renderIndex(t, lang)
+		if !strings.Contains(body, want) {
+			t.Errorf("%s index page missing %q", lang, want)
+		}
+		if !strings.Contains(body, `lang="`+lang+`"`) {
+			t.Errorf("%s index page missing lang attribute", lang)
+		}
+	}
+}
+
 func TestIndexTemplateDefaultLanguage(t *testing.T) {
-	body := renderIndex(t, "pt") // unsupported, must fall back to English
+	body := renderIndex(t, "nl") // unsupported, must fall back to English
 
 	if !strings.Contains(body, `lang="en"`) {
 		t.Error(`index page missing lang="en"`)
