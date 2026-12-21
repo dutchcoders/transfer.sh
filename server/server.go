@@ -477,6 +477,10 @@ func (s *Server) Run() {
 
 	staticHandler := http.FileServer(fs)
 
+	// Serve the embedded "Fork me on GitHub" ribbon. Registered before the
+	// /images/ prefix so it wins over the module's static handler for that
+	// exact path.
+	r.HandleFunc("/images/forkme.svg", forkmeHandler).Methods("GET")
 	r.PathPrefix("/images/").Handler(staticHandler).Methods("GET")
 	r.PathPrefix("/styles/").Handler(staticHandler).Methods("GET")
 	r.PathPrefix("/scripts/").Handler(staticHandler).Methods("GET")

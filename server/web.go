@@ -5,6 +5,7 @@ import (
 	"fmt"
 	htmlTemplate "html/template"
 	"io/fs"
+	"net/http"
 	"strings"
 	textTemplate "text/template"
 )
@@ -61,4 +62,19 @@ func parseEmbeddedTemplatesInto(html *htmlTemplate.Template, text *textTemplate.
 	}
 
 	return nil
+}
+
+// forkmeHandler serves the embedded "Fork me on GitHub" ribbon. The ribbon
+// used to be loaded from a GitHub-hosted image that is no longer available,
+// so it now ships with the binary.
+func forkmeHandler(w http.ResponseWriter, r *http.Request) {
+	data, err := fs.ReadFile(webFS, "web/images/forkme.svg")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+
+	w.Header().Set("Content-Type", "image/svg+xml")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	_, _ = w.Write(data)
 }
