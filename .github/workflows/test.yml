@@ -48,6 +48,22 @@ jobs:
           `go env GOPATH`/bin/gotip version
           `go env GOPATH`/bin/gotip vet ./...
           `go env GOPATH`/bin/gotip test ./...
+  test-windows-arm64:
+    # Native Windows ARM64 runner.
+    runs-on: windows-11-arm
+    name: Test on Windows ARM64
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.27'
+          check-latest: true
+      - name: Vet and test
+        run: |
+          go version
+          go vet ./...
+          go test ./...
   golangci:
     name: Linting
     runs-on: ubuntu-latest
