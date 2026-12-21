@@ -15,3 +15,7 @@ build
 transfersh-server/run.sh
 .elasticbeanstalk
 Dockerfile
+
+# Local Go build caches (never send to the daemon)
+.gomod/
+.gocache/
