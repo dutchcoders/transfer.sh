@@ -22,7 +22,10 @@
            row, swallowing their clicks. Lift them above it. */
         #navigation, .lang-bar { position: relative; z-index: 10; }
         .lang-bar { text-align: right; padding-top: 10px; }
-        .lang-switcher { display: inline-block; white-space: nowrap; }
+        /* Keep the flag order fixed (LTR) even on RTL pages such as
+           Arabic, where inline content would otherwise flow right-to-left
+           and visually reverse the row. */
+        .lang-switcher { display: inline-block; white-space: nowrap; direction: ltr; unicode-bidi: isolate; }
         .lang-switcher a {
             display: inline-block;
             margin-left: 8px;
