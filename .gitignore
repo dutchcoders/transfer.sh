@@ -23,3 +23,7 @@ transfersh-server/run.sh
 !.elasticbeanstalk/*.global.yml
 
 !.github/build/
+
+# Local Go build caches (sandbox)
+.gomod/
+.gocache/
