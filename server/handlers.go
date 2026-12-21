@@ -39,7 +39,6 @@ import (
 	"html"
 	htmlTemplate "html/template"
 	"io"
-	"log"
 	"math"
 	"mime"
 	"net"
@@ -296,10 +295,10 @@ func (s *Server) previewHandler(w http.ResponseWriter, r *http.Request) {
 
 	vars := mux.Vars(r)
 
-	token := vars["token"]
+	fileToken := vars["token"]
 	filename := vars["filename"]
 
-	metadata, err := s.checkMetadata(r.Context(), token, filename, false)
+	metadata, err := s.checkMetadata(r.Context(), fileToken, filename, false)
 
 	if err != nil {
 		s.logger.Printf("Error metadata: %s", err.Error())
@@ -308,7 +307,7 @@ func (s *Server) previewHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	contentType := metadata.ContentType
-	contentLength, err := s.storage.Head(r.Context(), token, filename)
+	contentLength, err := s.storage.Head(r.Context(), fileToken, filename)
 	if err != nil {
 		http.Error(w, http.StatusText(404), 404)
 		return
@@ -328,7 +327,7 @@ func (s *Server) previewHandler(w http.ResponseWriter, r *http.Request) {
 		templatePath = "download.markdown.html"
 
 		var reader io.ReadCloser
-		if reader, _, err = s.storage.Get(r.Context(), token, filename, nil); err != nil {
+		if reader, _, err = s.storage.Get(r.Context(), fileToken, filename, nil); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -354,9 +353,9 @@ func (s *Server) previewHandler(w http.ResponseWriter, r *http.Request) {
 		templatePath = "download.html"
 	}
 
-	relativeURL, _ := url.Parse(path.Join(s.proxyPath, token, filename))
+	relativeURL, _ := url.Parse(path.Join(s.proxyPath, fileToken, filename))
 	resolvedURL := resolveURL(r, relativeURL, s.proxyPort)
-	relativeURLGet, _ := url.Parse(path.Join(s.proxyPath, getPathPart, token, filename))
+	relativeURLGet, _ := url.Parse(path.Join(s.proxyPath, getPathPart, fileToken, filename))
 	resolvedURLGet := resolveURL(r, relativeURLGet, s.proxyPort)
 	var png []byte
 	png, err = qrcode.Encode(resolvedURL, qrcode.High, 150)
@@ -389,7 +388,7 @@ func (s *Server) previewHandler(w http.ResponseWriter, r *http.Request) {
 		filename,
 		resolvedURL,
 		resolvedURLGet,
-		token,
+		fileToken,
 		hostname,
 		webAddress,
 		contentLength,
@@ -492,8 +491,8 @@ func (s *Server) postHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token := token(s.randomTokenLength, s.logger)
-
+	fileToken := fileToken(s.randomTokenLength, s.logger)
+	
 	w.Header().Set("Content-Type", "text/plain")
 
 	responseBody := ""
@@ -557,7 +556,7 @@ func (s *Server) postHandler(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 
-			metadata, err := metadataForRequest(contentType, contentLength, token(s.randomTokenLength * 2, logger), r)
+			metadata, err := metadataForRequest(contentType, contentLength, token(s.randomTokenLength * 2, s.logger), r)
 			if err != nil {
 				s.logger.Print(err)
 				http.Error(w, err.Error(), http.StatusBadRequest)
@@ -570,14 +569,14 @@ func (s *Server) postHandler(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "Could not encode metadata", http.StatusInternalServerError)
 
 				return
-			} else if err := s.storage.Put(r.Context(), token, fmt.Sprintf("%s.metadata", filename), buffer, "text/json", uint64(buffer.Len())); err != nil {
+			} else if err := s.storage.Put(r.Context(), fileToken, fmt.Sprintf("%s.metadata", filename), buffer, "text/json", uint64(buffer.Len())); err != nil {
 				s.logger.Printf("%s", err.Error())
 				http.Error(w, "Could not save metadata", http.StatusInternalServerError)
 
 				return
 			}
 
-			s.logger.Printf("Uploading %s %s %d %s", token, filename, contentLength, contentType)
+			s.logger.Printf("Uploading %s %s %d %s", fileToken, filename, contentLength, contentType)
 
 			reader, err := attachEncryptionReader(file, r.Header.Get("X-Encrypt-Password"))
 			if err != nil {
@@ -585,7 +584,7 @@ func (s *Server) postHandler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 
-			if err = s.storage.Put(r.Context(), token, filename, reader, contentType, uint64(contentLength)); err != nil {
+			if err = s.storage.Put(r.Context(), fileToken, filename, reader, contentType, uint64(contentLength)); err != nil {
 				s.logger.Printf("Backend storage error: %s", err.Error())
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
@@ -593,8 +592,8 @@ func (s *Server) postHandler(w http.ResponseWriter, r *http.Request) {
 			}
 
 			filename = url.PathEscape(filename)
-			relativeURL, _ := url.Parse(path.Join(s.proxyPath, token, filename))
-			deleteURL, _ := url.Parse(path.Join(s.proxyPath, token, filename, metadata.DeletionToken))
+			relativeURL, _ := url.Parse(path.Join(s.proxyPath, fileToken, filename))
+			deleteURL, _ := url.Parse(path.Join(s.proxyPath, fileToken, filename, metadata.DeletionToken))
 			w.Header().Add("X-Url-Delete", resolveURL(r, deleteURL, s.proxyPort))
 			responseBody += fmt.Sprintln(getURL(r, s.proxyPort).ResolveReference(relativeURL).String())
 		}
@@ -749,7 +748,7 @@ func (s *Server) putHandler(w http.ResponseWriter, r *http.Request) {
 
 	contentType := mime.TypeByExtension(filepath.Ext(vars["filename"]))
 
-	token := token(s.randomTokenLength, s.logger)
+	fileToken := token(s.randomTokenLength, s.logger)
 
 	metadata, err := metadataForRequest(contentType, contentLength, token(s.randomTokenLength * 2, logger), r)
 	if err != nil {
@@ -763,13 +762,13 @@ func (s *Server) putHandler(w http.ResponseWriter, r *http.Request) {
 		s.logger.Printf("%s", err.Error())
 		http.Error(w, "Could not encode metadata", http.StatusInternalServerError)
 		return
-	} else if err := s.storage.Put(r.Context(), token, fmt.Sprintf("%s.metadata", filename), buffer, "text/json", uint64(buffer.Len())); err != nil {
+	} else if err := s.storage.Put(r.Context(), fileToken, fmt.Sprintf("%s.metadata", filename), buffer, "text/json", uint64(buffer.Len())); err != nil {
 		s.logger.Printf("%s", err.Error())
 		http.Error(w, "Could not save metadata", http.StatusInternalServerError)
 		return
 	}
 
-	s.logger.Printf("Uploading %s %s %d %s", token, filename, contentLength, contentType)
+	s.logger.Printf("Uploading %s %s %d %s", fileToken, filename, contentLength, contentType)
 
 	reader, err = attachEncryptionReader(reader, r.Header.Get("X-Encrypt-Password"))
 	if err != nil {
@@ -777,7 +776,7 @@ func (s *Server) putHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err = s.storage.Put(r.Context(), token, filename, reader, contentType, uint64(contentLength)); err != nil {
+	if err = s.storage.Put(r.Context(), fileToken, filename, reader, contentType, uint64(contentLength)); err != nil {
 		s.logger.Printf("Error putting new file: %s", err.Error())
 		http.Error(w, "Could not save file", http.StatusInternalServerError)
 		return
@@ -788,8 +787,8 @@ func (s *Server) putHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain")
 
 	filename = url.PathEscape(filename)
-	relativeURL, _ := url.Parse(path.Join(s.proxyPath, token, filename))
-	deleteURL, _ := url.Parse(path.Join(s.proxyPath, token, filename, metadata.DeletionToken))
+	relativeURL, _ := url.Parse(path.Join(s.proxyPath, fileToken, filename))
+	deleteURL, _ := url.Parse(path.Join(s.proxyPath, fileToken, filename, metadata.DeletionToken))
 
 	w.Header().Set("X-Url-Delete", resolveURL(r, deleteURL, s.proxyPort))
 
@@ -905,29 +904,29 @@ func (metadata metadata) remainingLimitHeaderValues() (remainingDownloads, remai
 	return remainingDownloads, remainingDays
 }
 
-func (s *Server) lock(token, filename string) {
-	key := path.Join(token, filename)
+func (s *Server) lock(fileToken, filename string) {
+	key := path.Join(fileToken, filename)
 
 	lock, _ := s.locks.LoadOrStore(key, &sync.Mutex{})
 
 	lock.(*sync.Mutex).Lock()
 }
 
-func (s *Server) unlock(token, filename string) {
-	key := path.Join(token, filename)
+func (s *Server) unlock(fileToken, filename string) {
+	key := path.Join(fileToken, filename)
 
 	lock, _ := s.locks.LoadOrStore(key, &sync.Mutex{})
 
 	lock.(*sync.Mutex).Unlock()
 }
 
-func (s *Server) checkMetadata(ctx context.Context, token, filename string, increaseDownload bool) (metadata, error) {
-	s.lock(token, filename)
-	defer s.unlock(token, filename)
+func (s *Server) checkMetadata(ctx context.Context, fileToken, filename string, increaseDownload bool) (metadata, error) {
+	s.lock(fileToken, filename)
+	defer s.unlock(fileToken, filename)
 
 	var metadata metadata
 
-	r, _, err := s.storage.Get(ctx, token, fmt.Sprintf("%s.metadata", filename), nil)
+	r, _, err := s.storage.Get(ctx, fileToken, fmt.Sprintf("%s.metadata", filename), nil)
 	defer storage.CloseCheck(r)
 
 	if err != nil {
@@ -949,7 +948,7 @@ func (s *Server) checkMetadata(ctx context.Context, token, filename string, incr
 		buffer := &bytes.Buffer{}
 		if err := json.NewEncoder(buffer).Encode(metadata); err != nil {
 			return metadata, errors.New("could not encode metadata")
-		} else if err := s.storage.Put(ctx, token, fmt.Sprintf("%s.metadata", filename), buffer, "text/json", uint64(buffer.Len())); err != nil {
+		} else if err := s.storage.Put(ctx, fileToken, fmt.Sprintf("%s.metadata", filename), buffer, "text/json", uint64(buffer.Len())); err != nil {
 			return metadata, errors.New("could not save metadata")
 		}
 	}
@@ -957,13 +956,13 @@ func (s *Server) checkMetadata(ctx context.Context, token, filename string, incr
 	return metadata, nil
 }
 
-func (s *Server) checkDeletionToken(ctx context.Context, deletionToken, token, filename string) error {
-	s.lock(token, filename)
-	defer s.unlock(token, filename)
+func (s *Server) checkDeletionToken(ctx context.Context, deletionToken, fileToken, filename string) error {
+	s.lock(fileToken, filename)
+	defer s.unlock(fileToken, filename)
 
 	var metadata metadata
 
-	r, _, err := s.storage.Get(ctx, token, fmt.Sprintf("%s.metadata", filename), nil)
+	r, _, err := s.storage.Get(ctx, fileToken, fmt.Sprintf("%s.metadata", filename), nil)
 	defer storage.CloseCheck(r)
 
 	if s.storage.IsNotExist(err) {
@@ -975,7 +974,7 @@ func (s *Server) checkDeletionToken(ctx context.Context, deletionToken, token, f
 	if err := json.NewDecoder(r).Decode(&metadata); err != nil {
 		return err
 	} else if metadata.DeletionToken != deletionToken {
-		return errors.New("deletion token doesn't match")
+		return errors.New("deletion fileToken doesn't match")
 	}
 
 	return nil
@@ -997,17 +996,17 @@ func (s *Server) purgeHandler() {
 func (s *Server) deleteHandler(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 
-	token := vars["token"]
 	filename := vars["filename"]
+	fileToken := vars["token"]
 	deletionToken := vars["deletionToken"]
 
-	if err := s.checkDeletionToken(r.Context(), deletionToken, token, filename); err != nil {
+	if err := s.checkDeletionToken(r.Context(), deletionToken, fileToken, filename); err != nil {
 		s.logger.Printf("Error metadata: %s", err.Error())
 		http.Error(w, http.StatusText(http.StatusNotFound), http.StatusNotFound)
 		return
 	}
 
-	err := s.storage.Delete(r.Context(), token, filename)
+	err := s.storage.Delete(r.Context(), fileToken, filename)
 	if s.storage.IsNotExist(err) {
 		http.Error(w, http.StatusText(http.StatusNotFound), http.StatusNotFound)
 		return
@@ -1033,15 +1032,15 @@ func (s *Server) zipHandler(w http.ResponseWriter, r *http.Request) {
 	for _, key := range strings.Split(files, ",") {
 		key = resolveKey(key, s.proxyPath)
 
-		token := strings.Split(key, "/")[0]
+		fileToken := strings.Split(key, "/")[0]
 		filename := sanitize(strings.Split(key, "/")[1])
 
-		if _, err := s.checkMetadata(r.Context(), token, filename, true); err != nil {
+		if _, err := s.checkMetadata(r.Context(), fileToken, filename, true); err != nil {
 			s.logger.Printf("Error metadata: %s", err.Error())
 			continue
 		}
 
-		reader, _, err := s.storage.Get(r.Context(), token, filename, nil)
+		reader, _, err := s.storage.Get(r.Context(), fileToken, filename, nil)
 		defer storage.CloseCheck(reader)
 
 		if err != nil {
@@ -1114,15 +1113,15 @@ func (s *Server) tarGzHandler(w http.ResponseWriter, r *http.Request) {
 	for _, key := range strings.Split(files, ",") {
 		key = resolveKey(key, s.proxyPath)
 
-		token := strings.Split(key, "/")[0]
+		fileToken := strings.Split(key, "/")[0]
 		filename := sanitize(strings.Split(key, "/")[1])
 
-		if _, err := s.checkMetadata(r.Context(), token, filename, true); err != nil {
+		if _, err := s.checkMetadata(r.Context(), fileToken, filename, true); err != nil {
 			s.logger.Printf("Error metadata: %s", err.Error())
 			continue
 		}
 
-		reader, contentLength, err := s.storage.Get(r.Context(), token, filename, nil)
+		reader, contentLength, err := s.storage.Get(r.Context(), fileToken, filename, nil)
 		defer storage.CloseCheck(reader)
 
 		if err != nil {
@@ -1169,15 +1168,15 @@ func (s *Server) tarHandler(w http.ResponseWriter, r *http.Request) {
 	for _, key := range strings.Split(files, ",") {
 		key = resolveKey(key, s.proxyPath)
 
-		token := strings.Split(key, "/")[0]
+		fileToken := strings.Split(key, "/")[0]
 		filename := strings.Split(key, "/")[1]
 
-		if _, err := s.checkMetadata(r.Context(), token, filename, true); err != nil {
+		if _, err := s.checkMetadata(r.Context(), fileToken, filename, true); err != nil {
 			s.logger.Printf("Error metadata: %s", err.Error())
 			continue
 		}
 
-		reader, contentLength, err := s.storage.Get(r.Context(), token, filename, nil)
+		reader, contentLength, err := s.storage.Get(r.Context(), fileToken, filename, nil)
 		defer storage.CloseCheck(reader)
 
 		if err != nil {
@@ -1211,10 +1210,10 @@ func (s *Server) tarHandler(w http.ResponseWriter, r *http.Request) {
 func (s *Server) headHandler(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 
-	token := vars["token"]
+	fileToken := vars["token"]
 	filename := vars["filename"]
 
-	metadata, err := s.checkMetadata(r.Context(), token, filename, false)
+	metadata, err := s.checkMetadata(r.Context(), fileToken, filename, false)
 
 	if err != nil {
 		s.logger.Printf("Error metadata: %s", err.Error())
@@ -1223,7 +1222,7 @@ func (s *Server) headHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	contentType := metadata.ContentType
-	contentLength, err := s.storage.Head(r.Context(), token, filename)
+	contentLength, err := s.storage.Head(r.Context(), fileToken, filename)
 	if s.storage.IsNotExist(err) {
 		http.Error(w, http.StatusText(http.StatusNotFound), http.StatusNotFound)
 		return
@@ -1251,10 +1250,10 @@ func (s *Server) getHandler(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 
 	action := vars["action"]
-	token := vars["token"]
+	fileToken := vars["token"]
 	filename := vars["filename"]
 
-	metadata, err := s.checkMetadata(r.Context(), token, filename, true)
+	metadata, err := s.checkMetadata(r.Context(), fileToken, filename, true)
 
 	if err != nil {
 		s.logger.Printf("Error metadata: %s", err.Error())
@@ -1268,7 +1267,7 @@ func (s *Server) getHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	contentType := metadata.ContentType
-	reader, contentLength, err := s.storage.Get(r.Context(), token, filename, rng)
+	reader, contentLength, err := s.storage.Get(r.Context(), fileToken, filename, rng)
 	defer storage.CloseCheck(reader)
 
 	if s.storage.IsNotExist(err) {
