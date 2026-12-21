@@ -8,8 +8,27 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 )
+
+// The global html/text template sets can only be parsed before their first
+// execution (html/template locks a set once it has run), so the tests that go
+// through the handlers share a single parse of them.
+var (
+	globalTemplatesOnce sync.Once
+	globalTemplatesErr  error
+)
+
+func ensureGlobalTemplates(t *testing.T) {
+	t.Helper()
+	globalTemplatesOnce.Do(func() {
+		globalTemplatesErr = parseEmbeddedTemplates()
+	})
+	if globalTemplatesErr != nil {
+		t.Fatal(globalTemplatesErr)
+	}
+}
 
 func TestLanguageFromHeader(t *testing.T) {
 	cases := []struct {
@@ -273,11 +292,7 @@ func TestEmbeddedTemplatesOverrideModuleTemplates(t *testing.T) {
 }
 
 func TestViewHandlerLocalized(t *testing.T) {
-	// html/template refuses to parse after executing, so the global sets
-	// are loaded exactly once, before the first execution.
-	if err := parseEmbeddedTemplates(); err != nil {
-		t.Fatal(err)
-	}
+	ensureGlobalTemplates(t)
 
 	srvr := &Server{proxyPort: "8080", randomTokenLength: 8}
 
@@ -316,5 +331,95 @@ func TestViewHandlerLocalized(t *testing.T) {
 
 	if body := w.Body.String(); !strings.Contains(body, "gemacht mit <3 von DutchCoders") {
 		t.Error("German text index missing its footer line")
+	}
+}
+
+func TestLanguageFromRequestQuery(t *testing.T) {
+	req := httptest.NewRequest("GET", "http://example.com/?lang=fr", nil)
+	req.Header.Set("Accept-Language", "en")
+	if got := LanguageFromRequest(req); got != "fr" {
+		t.Errorf("LanguageFromRequest = %q, want fr (query should win over Accept-Language)", got)
+	}
+}
+
+func TestLanguageFromRequestCookie(t *testing.T) {
+	req := httptest.NewRequest("GET", "http://example.com/", nil)
+	req.Header.Set("Accept-Language", "en")
+	req.AddCookie(&http.Cookie{Name: langCookieName, Value: "de"})
+	if got := LanguageFromRequest(req); got != "de" {
+		t.Errorf("LanguageFromRequest = %q, want de (cookie should win over Accept-Language)", got)
+	}
+}
+
+func TestLanguagePrecedence(t *testing.T) {
+	req := httptest.NewRequest("GET", "http://example.com/?lang=zh", nil)
+	req.Header.Set("Accept-Language", "en")
+	req.AddCookie(&http.Cookie{Name: langCookieName, Value: "de"})
+	if got := LanguageFromRequest(req); got != "zh" {
+		t.Errorf("LanguageFromRequest = %q, want zh (query should win over cookie)", got)
+	}
+}
+
+func TestUnsupportedLangFallsBack(t *testing.T) {
+	// An unsupported ?lang value is ignored; fall back to Accept-Language.
+	req := httptest.NewRequest("GET", "http://example.com/?lang=xyz", nil)
+	req.Header.Set("Accept-Language", "fr")
+	if got := LanguageFromRequest(req); got != "fr" {
+		t.Errorf("LanguageFromRequest = %q, want fr", got)
+	}
+
+	// An unsupported cookie value is ignored too.
+	req = httptest.NewRequest("GET", "http://example.com/", nil)
+	req.Header.Set("Accept-Language", "de")
+	req.AddCookie(&http.Cookie{Name: langCookieName, Value: "xyz"})
+	if got := LanguageFromRequest(req); got != "de" {
+		t.Errorf("LanguageFromRequest = %q, want de", got)
+	}
+}
+
+func TestViewHandlerSetsLanguageCookie(t *testing.T) {
+	ensureGlobalTemplates(t)
+
+	srvr := &Server{proxyPort: "8080", randomTokenLength: 8}
+
+	req := httptest.NewRequest("GET", "http://example.com/?lang=es", nil)
+	req.Header.Set("Accept", "text/html")
+
+	w := httptest.NewRecorder()
+	srvr.viewHandler(w, req)
+
+	resp := w.Result()
+	defer resp.Body.Close()
+
+	found := false
+	for _, c := range resp.Cookies() {
+		if c.Name == langCookieName && c.Value == "es" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("expected a %q cookie to remember the explicit choice, got %v", langCookieName, resp.Cookies())
+	}
+}
+
+func TestFlagBarRendered(t *testing.T) {
+	body := renderIndex(t, "fr")
+
+	if !strings.Contains(body, `class="lang-switcher"`) {
+		t.Error("index page missing the language switcher")
+	}
+
+	for _, code := range supportedLanguages {
+		if !strings.Contains(body, "?lang="+code) {
+			t.Errorf("index page missing flag link for %q", code)
+		}
+	}
+
+	// The current language's flag is marked active, the others are not.
+	if !strings.Contains(body, `aria-label="Français" class="active"`) {
+		t.Error("French flag not marked active on a French page")
+	}
+	if strings.Contains(body, `aria-label="English" class="active"`) {
+		t.Error("English flag should not be active on a French page")
 	}
 }

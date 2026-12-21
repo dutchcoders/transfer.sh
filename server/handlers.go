@@ -294,8 +294,11 @@ func canContainsXSS(contentType string) bool {
 func (s *Server) previewHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Vary", "Range, Referer, X-Decrypt-Password, Accept-Language")
 
-	lang := LanguageFromRequest(r)
+	lang, explicit := languageChoice(r)
 	tr := NewTranslator(lang)
+	if explicit {
+		setLanguageCookie(w, lang)
+	}
 
 	vars := mux.Vars(r)
 
@@ -423,8 +426,11 @@ func (s *Server) viewHandler(w http.ResponseWriter, r *http.Request) {
 	hostname := getURL(r, s.proxyPort).Host
 	webAddress := resolveWebAddress(r, s.proxyPath, s.proxyPort)
 
-	lang := LanguageFromRequest(r)
+	lang, explicit := languageChoice(r)
 	tr := NewTranslator(lang)
+	if explicit {
+		setLanguageCookie(w, lang)
+	}
 
 	maxUploadSize := ""
 	if s.maxUploadSize > 0 {

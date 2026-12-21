@@ -12,6 +12,22 @@
     <title>{{.Hostname}} - {{.T.Tr "meta.tagline"}}</title>
     <meta name="description" content="{{.T.Tr "meta.tagline"}}">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        .lang-bar { text-align: right; padding-top: 10px; }
+        .lang-switcher { display: inline-block; white-space: nowrap; }
+        .lang-switcher a {
+            display: inline-block;
+            margin-left: 8px;
+            font-size: 20px;
+            line-height: 1;
+            text-decoration: none;
+            opacity: .5;
+            filter: grayscale(40%);
+            transition: opacity .15s ease, filter .15s ease;
+        }
+        .lang-switcher a:hover, .lang-switcher a:focus { opacity: 1; filter: none; }
+        .lang-switcher a.active { opacity: 1; filter: none; }
+    </style>
     <!-- Place favicon.ico and apple-touch-icon.png in the root directory -->
     <link rel="stylesheet" href="../styles/main.css">
     <link href='../fonts/fonts.css?family=Source+Sans+Pro:100,200,300' rel='stylesheet' type='text/css'>
@@ -42,6 +58,18 @@
       }
     </script>
 
+    <div class="lang-bar">
+        <div class="wrapper">
+            <div class="lang-switcher" role="group" aria-label="Language">
+                <a href="?lang=en" hreflang="en" title="English" aria-label="English"{{if eq .Lang "en"}} class="active"{{end}}>🇬🇧</a>
+                <a href="?lang=fr" hreflang="fr" title="Français" aria-label="Français"{{if eq .Lang "fr"}} class="active"{{end}}>🇫🇷</a>
+                <a href="?lang=es" hreflang="es" title="Español" aria-label="Español"{{if eq .Lang "es"}} class="active"{{end}}>🇪🇸</a>
+                <a href="?lang=de" hreflang="de" title="Deutsch" aria-label="Deutsch"{{if eq .Lang "de"}} class="active"{{end}}>🇩🇪</a>
+                <a href="?lang=zh" hreflang="zh" title="中文" aria-label="中文"{{if eq .Lang "zh"}} class="active"{{end}}>🇨🇳</a>
+                <a href="?lang=ar" hreflang="ar" title="العربية" aria-label="العربية"{{if eq .Lang "ar"}} class="active"{{end}}>🇸🇦</a>
+            </div>
+        </div>
+    </div>
     <div id="navigation">
         <div class="wrapper">
             <a href="/">

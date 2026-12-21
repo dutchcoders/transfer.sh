@@ -115,10 +115,47 @@ func (t Translator) TF(key string, args ...any) string {
 	return fmt.Sprintf(msg, args...)
 }
 
-// LanguageFromRequest returns the best supported language for the request's
-// Accept-Language header.
+// langCookieName is the cookie used to remember an explicit language choice
+// made through the ?lang= query parameter (the language switcher flags).
+const langCookieName = "lang"
+
+// isSupportedLanguage reports whether lang is one of the languages the web
+// UI is translated into.
+func isSupportedLanguage(lang string) bool {
+	return slices.Contains(supportedLanguages, lang)
+}
+
+// LanguageFromRequest resolves the language for a request. Precedence: an
+// explicit ?lang= query parameter, then a remembered lang cookie, then the
+// Accept-Language header, then the default language.
 func LanguageFromRequest(r *http.Request) string {
-	return LanguageFromHeader(r.Header.Get("Accept-Language"))
+	lang, _ := languageChoice(r)
+	return lang
+}
+
+// languageChoice resolves the language for a request and reports whether it
+// came from an explicit ?lang= parameter, in which case callers should
+// remember it by setting the lang cookie so the choice survives navigation.
+func languageChoice(r *http.Request) (string, bool) {
+	if q := r.URL.Query().Get("lang"); isSupportedLanguage(q) {
+		return q, true
+	}
+
+	if c, err := r.Cookie(langCookieName); err == nil && isSupportedLanguage(c.Value) {
+		return c.Value, false
+	}
+
+	return LanguageFromHeader(r.Header.Get("Accept-Language")), false
+}
+
+// setLanguageCookie remembers an explicit language choice for a year.
+func setLanguageCookie(w http.ResponseWriter, lang string) {
+	http.SetCookie(w, &http.Cookie{
+		Name:   langCookieName,
+		Value:  lang,
+		Path:   "/",
+		MaxAge: 60 * 60 * 24 * 365,
+	})
 }
 
 // LanguageFromHeader picks the first supported language offered in an
