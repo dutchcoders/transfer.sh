@@ -39,6 +39,7 @@ import (
 	"html"
 	htmlTemplate "html/template"
 	"io"
+	"log"
 	"math"
 	"mime"
 	"net"
@@ -556,7 +557,7 @@ func (s *Server) postHandler(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 
-			metadata, err := metadataForRequest(contentType, contentLength, s.randomTokenLength, r)
+			metadata, err := metadataForRequest(contentType, contentLength, , token(s.randomTokenLength * 2, logger), r)
 			if err != nil {
 				s.logger.Print(err)
 				http.Error(w, err.Error(), http.StatusBadRequest)
@@ -638,14 +639,14 @@ type metadata struct {
 	DecryptedContentType string
 }
 
-func metadataForRequest(contentType string, contentLength int64, randomTokenLength int, r *http.Request) (metadata, error) {
+func metadataForRequest(contentType string, contentLength int64, deletionToken string, r *http.Request) (metadata, error) {
 	metadata := metadata{
 		ContentType:   strings.ToLower(contentType),
 		ContentLength: contentLength,
 		MaxDate:       time.Time{},
 		Downloads:     0,
 		MaxDownloads:  -1,
-		DeletionToken: token(randomTokenLength, logger) + token(randomTokenLength, logger),
+		DeletionToken: deletionToken,
 	}
 
 	if v := r.Header.Get("Max-Downloads"); v == "" {
@@ -750,7 +751,7 @@ func (s *Server) putHandler(w http.ResponseWriter, r *http.Request) {
 
 	token := token(s.randomTokenLength, s.logger)
 
-	metadata, err := metadataForRequest(contentType, contentLength, s.randomTokenLength, r)
+	metadata, err := metadataForRequest(contentType, contentLength, token(s.randomTokenLength * 2, logger), r)
 	if err != nil {
 		s.logger.Print(err)
 		http.Error(w, err.Error(), http.StatusBadRequest)
