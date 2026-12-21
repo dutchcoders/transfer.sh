@@ -557,7 +557,7 @@ func (s *Server) postHandler(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 
-			metadata, err := metadataForRequest(contentType, contentLength, , token(s.randomTokenLength * 2, logger), r)
+			metadata, err := metadataForRequest(contentType, contentLength, token(s.randomTokenLength * 2, logger), r)
 			if err != nil {
 				s.logger.Print(err)
 				http.Error(w, err.Error(), http.StatusBadRequest)
