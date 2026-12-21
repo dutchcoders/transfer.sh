@@ -39,6 +39,7 @@ import (
 	"html"
 	htmlTemplate "html/template"
 	"io"
+	"math"
 	"mime"
 	"net"
 	"net/http"
@@ -73,6 +74,17 @@ import (
 )
 
 const getPathPart = "get"
+
+// maxDays is the largest Max-Days value that can be turned into an expiry
+// date: metadata.MaxDate is computed with time.Time.Add, which takes a
+// time.Duration, and a time.Duration counts nanoseconds in an int64. The
+// whole range of that type is 106751 days, about 292 years, which is the
+// limit the existing error message already mentions.
+const maxDays = int64(time.Duration(math.MaxInt64) / (24 * time.Hour))
+
+// errInvalidMaxDays is returned by metadataForRequest. Its text is sent to
+// the client as the 400 body, so it is the same message as before.
+var errInvalidMaxDays = errors.New("Invalid MaxDate, make sure Max-Days is smaller than 290 years") //nolint:staticcheck // ST1005: user facing message
 
 var (
 	htmlTemplates = initHTMLTemplates()
@@ -149,37 +161,67 @@ func decrypt(ciphertext io.ReadCloser, password []byte) (plaintext io.ReadCloser
 	return
 }
 
+// encryptWrapperReader turns a plaintext reader into a reader of armored,
+// encrypted data. The pipeline is:
+//
+//	plaintext -> encrypt (OpenPGP) -> armored (ASCII armor) -> buffer
+//
+// plaintext is a TeeReader, so every byte read from it is also written to
+// encrypt. Read hands out whatever has reached buffer.
 type encryptWrapperReader struct {
-	plaintext         io.Reader
-	encrypt           io.WriteCloser
-	armored           io.WriteCloser
-	buffer            io.ReadWriter
-	plaintextReadZero bool
+	// plaintext is the original body, teed into encrypt as it is read.
+	plaintext io.Reader
+	// encrypt encrypts and writes into armored. It buffers internally, so
+	// writing to it does not always put anything into buffer straight away.
+	encrypt io.WriteCloser
+	// armored armors the ciphertext and writes it into buffer. Closing it
+	// writes the armor footer.
+	armored io.WriteCloser
+	// buffer holds armored ciphertext that has not been returned by Read yet.
+	buffer io.ReadWriter
+	// plaintextHadEOF is set once plaintext has ended and encrypt and
+	// armored have been closed, so everything left is already in buffer.
+	plaintextHadEOF bool
 }
 
+// Read feeds one read of plaintext to e.encrypt and returns whatever armored
+// ciphertext is in e.buffer.
 func (e *encryptWrapperReader) Read(p []byte) (n int, err error) {
+	// p2 only receives the plaintext; the TeeReader in e.plaintext already
+	// writes the same bytes into e.encrypt, so p2 itself is not used.
 	p2 := make([]byte, len(p))
 
-	n, _ = e.plaintext.Read(p2)
-	if n == 0 {
-		if !e.plaintextReadZero {
-			err = e.encrypt.Close()
-			if err != nil {
-				return
-			}
-
-			err = e.armored.Close()
-			if err != nil {
-				return
-			}
-
-			e.plaintextReadZero = true
-		}
-
-		return e.buffer.Read(p)
+	_, err = e.plaintext.Read(p2)
+	if err != nil && err != io.EOF {
+		return 0, err
 	}
 
-	return e.buffer.Read(p)
+	// The plaintext has ended. Closing e.encrypt flushes the rest of the
+	// ciphertext into e.armored, and closing e.armored flushes it into
+	// e.buffer with the armor footer.
+	if err == io.EOF {
+		if !e.plaintextHadEOF {
+			if err = e.encrypt.Close(); err != nil {
+				return 0, err
+			}
+
+			if err = e.armored.Close(); err != nil {
+				return 0, err
+			}
+
+			e.plaintextHadEOF = true
+		}
+	}
+
+	// e.encrypt holds data back, so e.buffer can be empty while there is
+	// still plaintext to read. bytes.Buffer returns io.EOF when empty; only
+	// pass that on once the plaintext has ended.
+	n, err = e.buffer.Read(p)
+	if err == io.EOF && !e.plaintextHadEOF {
+		err = nil
+	}
+
+	return n, err
 }
 
 func (e *encryptWrapperReader) Close() error {
@@ -514,7 +556,12 @@ func (s *Server) postHandler(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 
-			metadata := metadataForRequest(contentType, contentLength, s.randomTokenLength, r)
+			metadata, err := metadataForRequest(contentType, contentLength, s.randomTokenLength, r)
+			if err != nil {
+				s.logger.Print(err)
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
 
 			buffer := &bytes.Buffer{}
 			if err := json.NewEncoder(buffer).Encode(metadata); err != nil {
@@ -591,7 +638,7 @@ type metadata struct {
 	DecryptedContentType string
 }
 
-func metadataForRequest(contentType string, contentLength int64, randomTokenLength int, r *http.Request) metadata {
+func metadataForRequest(contentType string, contentLength int64, randomTokenLength int, r *http.Request) (metadata, error) {
 	metadata := metadata{
 		ContentType:   strings.ToLower(contentType),
 		ContentLength: contentLength,
@@ -607,8 +654,13 @@ func metadataForRequest(contentType string, contentLength int64, randomTokenLeng
 		metadata.MaxDownloads = v
 	}
 
+	// strconv.Atoi only fails for values outside the range of an int, so a
+	// day count such as 106752 parses fine and only overflows below, when it
+	// is multiplied into a time.Duration.
 	if v := r.Header.Get("Max-Days"); v == "" {
 	} else if v, err := strconv.Atoi(v); err != nil {
+	} else if v < 1 || int64(v) > maxDays {
+		return metadata, errInvalidMaxDays
 	} else {
 		metadata.MaxDate = time.Now().Add(time.Hour * 24 * time.Duration(v))
 	}
@@ -621,7 +673,7 @@ func metadataForRequest(contentType string, contentLength int64, randomTokenLeng
 		metadata.Encrypted = false
 	}
 
-	return metadata
+	return metadata, nil
 }
 
 func (s *Server) putHandler(w http.ResponseWriter, r *http.Request) {
@@ -698,16 +750,17 @@ func (s *Server) putHandler(w http.ResponseWriter, r *http.Request) {
 
 	token := token(s.randomTokenLength)
 
-	metadata := metadataForRequest(contentType, contentLength, s.randomTokenLength, r)
+	metadata, err := metadataForRequest(contentType, contentLength, s.randomTokenLength, r)
+	if err != nil {
+		s.logger.Print(err)
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 
 	buffer := &bytes.Buffer{}
 	if err := json.NewEncoder(buffer).Encode(metadata); err != nil {
 		s.logger.Printf("%s", err.Error())
 		http.Error(w, "Could not encode metadata", http.StatusInternalServerError)
-		return
-	} else if !metadata.MaxDate.IsZero() && time.Now().After(metadata.MaxDate) {
-		s.logger.Print("Invalid MaxDate")
-		http.Error(w, "Invalid MaxDate, make sure Max-Days is smaller than 290 years", http.StatusBadRequest)
 		return
 	} else if err := s.storage.Put(r.Context(), token, fmt.Sprintf("%s.metadata", filename), buffer, "text/json", uint64(buffer.Len())); err != nil {
 		s.logger.Printf("%s", err.Error())
@@ -717,7 +770,7 @@ func (s *Server) putHandler(w http.ResponseWriter, r *http.Request) {
 
 	s.logger.Printf("Uploading %s %s %d %s", token, filename, contentLength, contentType)
 
-	reader, err := attachEncryptionReader(reader, r.Header.Get("X-Encrypt-Password"))
+	reader, err = attachEncryptionReader(reader, r.Header.Get("X-Encrypt-Password"))
 	if err != nil {
 		http.Error(w, "Could not crypt file", http.StatusInternalServerError)
 		return
@@ -1030,6 +1083,17 @@ func (s *Server) zipHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// tarHeader describes a bundled file as a readable regular file: without a
+// mode, tar extracts it as mode 0000.
+func tarHeader(name string, size int64) *tar.Header {
+	return &tar.Header{
+		Typeflag: tar.TypeReg,
+		Name:     name,
+		Size:     size,
+		Mode:     0o644,
+	}
+}
+
 func (s *Server) tarGzHandler(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 
@@ -1071,10 +1135,7 @@ func (s *Server) tarGzHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		header := &tar.Header{
-			Name: strings.Split(key, "/")[1],
-			Size: int64(contentLength),
-		}
+		header := tarHeader(strings.Split(key, "/")[1], int64(contentLength))
 
 		err = zw.WriteHeader(header)
 		if err != nil {
@@ -1129,10 +1190,7 @@ func (s *Server) tarHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		header := &tar.Header{
-			Name: strings.Split(key, "/")[1],
-			Size: int64(contentLength),
-		}
+		header := tarHeader(strings.Split(key, "/")[1], int64(contentLength))
 
 		err = zw.WriteHeader(header)
 		if err != nil {
