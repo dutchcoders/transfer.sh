@@ -1,6 +1,6 @@
 # Default to Go 1.27
 ARG GO_VERSION=1.27.3
-FROM golang:${GO_VERSION}-alpine as build
+FROM golang:${GO_VERSION}-alpine AS build
 
 # Necessary to run 'go get' and to compile the linked binary
 RUN apk add git musl-dev mailcap
