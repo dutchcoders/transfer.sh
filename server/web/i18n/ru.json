@@ -84,5 +84,11 @@
   "index.code_python_clipboard": "# Также скопировано в буфер обмена!",
   "index.code_openssl_encrypt": "# Шифровать файлы паролем с помощью openssl",
   "index.code_windows_save": "#Сохраните это как transfer.cmd в Windows 10 (где есть curl.exe)",
-  "index.code_send_example": "# Ваш отличный пример появится здесь"
+  "index.code_send_example": "# Ваш отличный пример появится здесь",
+  "js.deletion_token": "# Токен удаления",
+  "js.file_deleted": "Файл удалён",
+  "js.uploading": "Загрузка... ",
+  "js.error_prefix": "Ошибка (",
+  "js.error_deletion_suffix": ") при удалении файла",
+  "js.error_upload_suffix": ") при загрузке файла: "
 }

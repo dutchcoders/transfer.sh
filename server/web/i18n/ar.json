@@ -84,5 +84,11 @@
   "index.code_python_clipboard": "# كما تم نسخه إلى الحافظة!",
   "index.code_openssl_encrypt": "# تشفير الملفات بكلمة مرور باستخدام openssl",
   "index.code_windows_save": "#احفظ هذا باسم transfer.cmd في Windows 10 (الذي يحتوي curl.exe)",
-  "index.code_send_example": "# سيوضع مثالك الرائع هنا"
+  "index.code_send_example": "# سيوضع مثالك الرائع هنا",
+  "js.deletion_token": "# رمز الحذف",
+  "js.file_deleted": "تم حذف الملف",
+  "js.uploading": "جارٍ الرفع... ",
+  "js.error_prefix": "خطأ (",
+  "js.error_deletion_suffix": ") أثناء حذف الملف",
+  "js.error_upload_suffix": ") أثناء رفع الملف: "
 }

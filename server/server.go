@@ -483,6 +483,7 @@ func (s *Server) Run() {
 	r.HandleFunc("/images/forkme.svg", forkmeHandler).Methods("GET")
 	r.PathPrefix("/images/").Handler(staticHandler).Methods("GET")
 	r.PathPrefix("/styles/").Handler(staticHandler).Methods("GET")
+	r.HandleFunc("/scripts/main.js", scriptsMainHandler).Methods("GET")
 	r.PathPrefix("/scripts/").Handler(staticHandler).Methods("GET")
 	r.PathPrefix("/fonts/").Handler(staticHandler).Methods("GET")
 	r.PathPrefix("/ico/").Handler(staticHandler).Methods("GET")
@@ -620,4 +621,45 @@ func (s *Server) Run() {
 	}
 
 	s.logger.Printf("Server stopped.")
+}
+
+// jsScriptLiterals are the user-facing strings baked into the transfer.sh-web
+// client bundle (main.js). They are substituted per request language so the
+// upload/delete feedback stays in the visitor's language.
+var jsScriptLiterals = []struct{ from, key string }{
+	{"# Deletion token", "js.deletion_token"},
+	{"File deleted", "js.file_deleted"},
+	{"Uploading... ", "js.uploading"},
+	{"Error (", "js.error_prefix"},
+	{") during deletion of file", "js.error_deletion_suffix"},
+	{") during upload of file ", "js.error_upload_suffix"},
+}
+
+// jsEscape escapes s for embedding in a JavaScript string literal, whichever
+// quote style the surrounding literal happens to use.
+func jsEscape(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `'`, `\'`, `"`, `\"`).Replace(s)
+}
+
+// scriptsMainHandler serves the client bundle with its user-facing strings
+// translated for the request's language. If a literal is not found (for
+// example because the upstream bundle changed), the original bytes are served
+// unchanged rather than failing.
+func scriptsMainHandler(w http.ResponseWriter, r *http.Request) {
+	data, err := web.Asset("dist/scripts/main.js")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+
+	tr := NewTranslator(LanguageFromRequest(r))
+	for _, lit := range jsScriptLiterals {
+		if !strings.Contains(string(data), lit.from) {
+			continue
+		}
+		data = []byte(strings.Replace(string(data), lit.from, jsEscape(tr.Tr(lit.key)), -1))
+	}
+
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	_, _ = w.Write(data)
 }

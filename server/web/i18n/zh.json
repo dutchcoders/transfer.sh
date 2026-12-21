@@ -84,5 +84,11 @@
   "index.code_python_clipboard": "# 也已复制到剪贴板！",
   "index.code_openssl_encrypt": "# 使用 openssl 以密码加密文件",
   "index.code_windows_save": "#在 Windows 10 中将其保存为 transfer.cmd（自带 curl.exe）",
-  "index.code_send_example": "# 你的精彩示例将展示在这里"
+  "index.code_send_example": "# 你的精彩示例将展示在这里",
+  "js.deletion_token": "# 删除令牌",
+  "js.file_deleted": "文件已删除",
+  "js.uploading": "正在上传... ",
+  "js.error_prefix": "错误 (",
+  "js.error_deletion_suffix": ") 删除文件时出错",
+  "js.error_upload_suffix": ") 上传文件出错: "
 }

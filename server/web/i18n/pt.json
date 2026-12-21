@@ -84,5 +84,11 @@
   "index.code_python_clipboard": "# Também foi copiado para a área de transferência!",
   "index.code_openssl_encrypt": "# Criptografar arquivos com senha usando openssl",
   "index.code_windows_save": "#Salve isto como transfer.cmd no Windows 10 (que tem curl.exe)",
-  "index.code_send_example": "# Seu exemplo incrível será colocado aqui"
+  "index.code_send_example": "# Seu exemplo incrível será colocado aqui",
+  "js.deletion_token": "# Token de exclusão",
+  "js.file_deleted": "Arquivo excluído",
+  "js.uploading": "Enviando... ",
+  "js.error_prefix": "Erro (",
+  "js.error_deletion_suffix": ") durante a exclusão do arquivo",
+  "js.error_upload_suffix": ") durante o envio do arquivo: "
 }

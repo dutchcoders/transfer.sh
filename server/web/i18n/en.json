@@ -84,5 +84,11 @@
   "index.code_python_clipboard": "# It has also been copied to the clipboard!",
   "index.code_openssl_encrypt": "# Encrypt files with password using openssl",
   "index.code_windows_save": "#Save this as transfer.cmd in Windows 10 (which has curl.exe)",
-  "index.code_send_example": "# Your awesome sample will be put here"
+  "index.code_send_example": "# Your awesome sample will be put here",
+  "js.deletion_token": "# Deletion token",
+  "js.file_deleted": "File deleted",
+  "js.uploading": "Uploading... ",
+  "js.error_prefix": "Error (",
+  "js.error_deletion_suffix": ") during deletion of file",
+  "js.error_upload_suffix": ") during upload of file "
 }

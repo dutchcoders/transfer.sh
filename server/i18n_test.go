@@ -443,3 +443,34 @@ func TestFlagBarRendered(t *testing.T) {
 		t.Error("English flag should not be active on a French page")
 	}
 }
+
+func TestScriptsMainHandlerLocalized(t *testing.T) {
+	get := func(lang string) string {
+		req := httptest.NewRequest("GET", "/scripts/main.js", nil)
+		if lang != "" {
+			req.Header.Set("Accept-Language", lang)
+		}
+		w := httptest.NewRecorder()
+		scriptsMainHandler(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/javascript") {
+			t.Errorf("Content-Type = %q, want application/javascript", ct)
+		}
+		return w.Body.String()
+	}
+
+	fr := get("fr")
+	if !strings.Contains(fr, "# Jeton de suppression") {
+		t.Error("French main.js missing translated deletion-token label")
+	}
+	if strings.Contains(fr, "# Deletion token") {
+		t.Error("English deletion-token label leaked into French main.js")
+	}
+
+	en := get("")
+	if !strings.Contains(en, "# Deletion token") {
+		t.Error("default main.js missing the English deletion-token label")
+	}
+}

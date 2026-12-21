@@ -84,5 +84,11 @@
   "index.code_python_clipboard": "# Auch in die Zwischenablage kopiert!",
   "index.code_openssl_encrypt": "# Dateien mit Passwort mit openssl verschlüsseln",
   "index.code_windows_save": "#Speichere dies als transfer.cmd unter Windows 10 (das curl.exe hat)",
-  "index.code_send_example": "# Dein großartiges Beispiel kommt hierher"
+  "index.code_send_example": "# Dein großartiges Beispiel kommt hierher",
+  "js.deletion_token": "# Löschtoken",
+  "js.file_deleted": "Datei gelöscht",
+  "js.uploading": "Hochladen... ",
+  "js.error_prefix": "Fehler (",
+  "js.error_deletion_suffix": ") beim Löschen der Datei",
+  "js.error_upload_suffix": ") beim Hochladen der Datei: "
 }
