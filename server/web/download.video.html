@@ -121,11 +121,16 @@
 
                 </div>
                 <div id="terminal" class="terminal preview-image">
+                    {{/* fluid sizing: video.js otherwise derives the player
+                    box from the video's intrinsic pixel size, so a vertical
+                    clip (e.g. 1080x1920) renders a ~1920px-tall hero on
+                    narrow screens. "fluid" makes the player width follow the
+                    container and its height track the real aspect ratio. */}}
                     <video id="video-player"
                            class="video-js vjs-default-skin"
                            controls
                            preload="auto"
-                           data-setup='{}'>
+                           data-setup='{"fluid": true}'>
                         <source src="{{.URL}}" type="{{.ContentType}}"></source>
                     </video>
                 </div>
