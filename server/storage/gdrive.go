@@ -331,6 +331,11 @@ func (s *GDrive) Put(ctx context.Context, token string, filename string, reader 
 	return nil
 }
 
+// PutMany saves several files on storage, one after the other
+func (s *GDrive) PutMany(ctx context.Context, objects []Object) error {
+	return putEach(ctx, s, objects)
+}
+
 func (s *GDrive) IsRangeSupported() bool { return true }
 
 // Retrieve a token, saves the token, then returns the generated client.
