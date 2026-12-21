@@ -1,0 +1,559 @@
+<!doctype html>
+<!--[if lt IE 7]>      <html class="no-js lt-ie9 lt-ie8 lt-ie7"> <![endif]-->
+<!--[if IE 7]>         <html class="no-js lt-ie9 lt-ie8"> <![endif]-->
+<!--[if IE 8]>         <html class="no-js lt-ie9"> <![endif]-->
+<!--[if gt IE 8]><!-->
+<html class="no-js" lang="{{.Lang}}" dir="{{.Dir}}">
+<!--<![endif]-->
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>{{.Hostname}} - {{.T.Tr "meta.tagline"}}</title>
+    <meta name="description" content="{{.T.Tr "meta.tagline"}}">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Place favicon.ico and apple-touch-icon.png in the root directory -->
+    <link rel="stylesheet" href="styles/main.css">
+    <link href='fonts/fonts.css?family=Source+Sans+Pro:100,200,300' rel='stylesheet' type='text/css'>
+    <link href='fonts/fonts.css?family=Droid+Sans+Mono' rel='stylesheet' type='text/css'>
+    <script src="scripts/vendor/modernizr.js"></script>
+</head>
+
+
+
+<body>
+
+<script>
+    var gaKey = "{{.GAKey}}";
+    if (gaKey != "") {
+        (function (i, s, o, g, r, a, m) {
+            i['GoogleAnalyticsObject'] = r;
+            i[r] = i[r] || function () {
+                (i[r].q = i[r].q || []).push(arguments)
+            }, i[r].l = 1 * new Date();
+            a = s.createElement(o),
+                    m = s.getElementsByTagName(o)[0];
+            a.async = 1;
+            a.src = g;
+            m.parentNode.insertBefore(a, m)
+        })(window, document, 'script', '//www.google-analytics.com/analytics.js', 'ga');
+        ga('create', gaKey, 'transfer.sh');
+        ga('send', 'pageview');
+    }
+</script>
+
+    <div id="navigation">
+        <div class="wrapper">
+            <a href="/">
+                <h1>{{.Hostname}}</h1>
+            </a>
+            <ul class="hidden-xs">
+                <li><a href="#">{{.T.Tr "nav.home"}}</a>
+                </li>
+                <li><a href="#samples">{{.T.Tr "nav.samples"}}</a>
+                </li>
+                <li><a href="#contact">{{.T.Tr "nav.contact"}}</a>
+                </li>
+            </ul>
+        </div>
+    </div>
+
+<section id="home">
+    <div class="wrapper">
+        <h2 class="page-title">
+            {{.T.Tr "index.hero_title"}}</h2>
+        <div class="row animated fadeInDown">
+            <div id="from-terminal" class="box col-md-8 col-md-offset-2 col-xs-12">
+                <div class="terminal-top">
+
+                </div>
+                <div id="terminal" class="terminal">
+                    <code class="code-wrapper"><span class="code-title"># Upload using cURL</span>
+                        $ curl --upload-file ./hello.txt {{.WebAddress}}hello.txt
+                        {{.WebAddress}}{{.SampleToken}}/hello.txt
+
+                        <span class="code-title"># Using the shell function</span>
+                        $ transfer hello.txt
+                        ##################################################### 100.0%
+                        {{.WebAddress}}{{.SampleToken2}}/hello.txt
+                    </code>
+                </div>
+                <div id="web">
+                    <code class="code-wrapper">
+                        <span class="code-title"># Upload from web</span>
+                        {{.T.Tr "index.drag_files"}} <a class="browse" href="#">{{.T.Tr "index.click_browse"}}</a>
+                    </code>
+                    <input type="file" multiple="multiple" style='display: none;' />
+                    <ul class='queue'>
+                        <li>
+                        </li>
+                    </ul>
+                    <div class='all-files'>
+                        <br>
+                        <div>
+                            <span class="code-title"># Download all your files</span>
+                            <br/>
+                            <br/>
+                            <a class="download-zip btn-cta" href="#">zip</a> <a class="download-tar btn-cta" href="#">tar.gz</a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div>
+                <a href="#features" class="btn-cta btn-home">{{.T.Tr "index.learn_more"}}</i> </a>
+            </div>
+        </div>
+</section>
+
+
+
+<section id="features">
+    <div class="wrapper container">
+        <div class="row  animated fadeInDown ">
+            <div class="col-md-3 col-xs-6">
+                <i class="icon-terminal"></i>
+                <h3>{{.T.Tr "index.feature_shell"}}</h3>
+            </div>
+            <div class="col-md-3 col-xs-6">
+                <i class="icon-link"></i>
+                <h3>{{.T.Tr "index.feature_url"}}</h3>
+            </div>
+            <div class="col-md-3 col-xs-6">
+                <i class="icon-database"></i>
+                {{ if .MaxUploadSize }}
+                <h3>{{.T.TF "index.feature_max_upload" .MaxUploadSize}}</h3>
+                {{ else }}
+                <h3>{{.T.Tr "index.feature_unlimited"}}</h3>
+                {{ end }}
+            </div>
+            <div class="col-md-3 col-xs-6">
+                <i class="icon-clock"></i>
+                {{ if .PurgeTime }}
+                <h3>{{.T.TF "index.feature_stored_for" .PurgeTime}}</h3>
+                {{ else }}
+                <h3>{{.T.Tr "index.feature_stored_forever"}}</h3>
+                {{ end }}
+            </div>
+        </div>
+        <div class="row  animated fadeInDown">
+            <div class="col-md-offset-3 col-md-3 col-xs-6">
+                <i class="icon-tag"></i>
+                <h3>{{.T.Tr "index.feature_free"}}</h3>
+            </div>
+            <div class="col-md-3 col-xs-6">
+                <i class="icon-lock"></i>
+                <h3>{{.T.Tr "index.feature_encrypt"}}</h3>
+            </div>
+            <div class="col-md-3 col-xs-6">
+                <i class="icon-lock"></i>
+                <h3>{{.T.Tr "index.feature_downloads"}}</h3>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section id="share">
+    <div class="wrapper">
+        <h2 class="page-title">{{.T.Tr "index.preview_title"}}</h2>
+    </div>
+
+</section>
+
+<section id="samples">
+    <div class="wrapper">
+        <h2 class="page-title">
+            {{.T.Tr "index.samples_title"}}
+        </h2>
+        <div class="row">
+            <div class="col-md-6 ">
+                <h3>{{.T.Tr "index.how_to_upload"}}</h3>
+                <div class="terminal-top">
+
+                </div>
+                <div class="terminal">
+                    <code class="code-wrapper"><span class="code-title"># Uploading is easy using curl</span>
+                        $ curl --upload-file ./hello.txt {{.WebAddress}}hello.txt
+                    {{.WebAddress}}{{.SampleToken}}/hello.txt
+
+                        $ curl -H "Max-Downloads: 1" -H "Max-Days: 5" --upload-file ./hello.txt {{.WebAddress}}hello.txt
+                    {{.WebAddress}}{{.SampleToken}}/hello.txt
+
+                        <span class="code-title"># Download the file</span>
+                        $ curl {{.WebAddress}}{{.SampleToken}}/hello.txt -o hello.txt
+                    </code>
+                </div>
+            </div>
+            <div class="col-md-6 ">
+                <h3>{{.T.Tr "index.shell_function_title"}}</a></h3>
+                <div class="terminal-top">
+                </div>
+                <div class="terminal">
+                    <code class="code-wrapper"><span class="code-title"># Add this to .bashrc or .zshrc or its equivalent</span>
+                        transfer(){ if [ $# -eq 0 ];then echo &quot;No arguments specified.\nUsage:\n  transfer &lt;file|directory&gt;\n  ... | transfer &lt;file_name&gt;&quot;&gt;&amp;2;return 1;fi;if tty -s;then file=&quot;$1&quot;;file_name=$(basename &quot;$file&quot;);if [ ! -e &quot;$file&quot; ];then echo &quot;$file: No such file or directory&quot;&gt;&amp;2;return 1;fi;if [ -d &quot;$file&quot; ];then file_name=&quot;$file_name.zip&quot; ,;(cd &quot;$file&quot;&amp;&amp;zip -r -q - .)|curl --progress-bar --upload-file &quot;-&quot; &quot;{{.WebAddress}}$file_name&quot;|tee /dev/null,;else cat &quot;$file&quot;|curl --progress-bar --upload-file &quot;-&quot; &quot;{{.WebAddress}}$file_name&quot;|tee /dev/null;fi;else file_name=$1;curl --progress-bar --upload-file &quot;-&quot; &quot;{{.WebAddress}}$file_name&quot;|tee /dev/null;fi;}
+
+                        <span class="code-title"># Now you can use transfer function</span>
+                        $ transfer hello.txt
+                    </code>
+                </div>
+            </div>
+        </div>
+
+
+        <a class="btn-cta" data-target="#coll" data-toggle="collapse">{{.T.Tr "index.more_examples"}}</a>
+
+        <div class="collapse " id="coll">
+            <div class="row">
+                <div class="col-md-6 ">
+                    <h3>{{.T.Tr "index.multiple_files"}}</h3>
+                    <div class="terminal-top">
+                    </div>
+                    <div class="terminal">
+                        <code class="code-wrapper">
+                            $ curl -i -F filedata=@/tmp/hello.txt -F filedata=@/tmp/hello2.txt {{.WebAddress}}
+
+                            <span class="code-title"># Combining downloads as zip or tar archive</span>
+                            $ curl {{.WebAddress}}({{.SampleToken}}/hello.txt,{{.SampleToken2}}/world.txt).tar.gz
+                            $ curl {{.WebAddress}}({{.SampleToken}}/hello.txt,{{.SampleToken2}}/world.txt).zip
+                        </code>
+                    </div>
+
+
+                </div>
+                <div class="col-md-6 ">
+                    <h3>{{.T.Tr "index.gpg_title"}}</h3>
+                    <div class="terminal-top">
+                    </div>
+                    <div class="terminal">
+                        <code class="code-wrapper"><span class="code-title"># Encrypt files with password using gpg</span>
+                            $ cat /tmp/hello.txt|gpg -ac -o-|curl -X PUT --upload-file "-" {{.WebAddress}}test.txt
+
+                            <span class="code-title"># Download and decrypt</span>
+                            $ curl {{.WebAddress}}{{.SampleToken}}/test.txt|gpg -o- > /tmp/hello.txt
+                        </code>
+                    </div>
+                </div>
+
+            </div>
+            <div class="row">
+                <div class="col-md-6">
+                    <h3>{{.T.Tr "index.malware_title"}}</h3>
+                    <div class="terminal-top">
+                    </div>
+                    <div class="terminal">
+                        <code class="code-wrapper"><span class="code-title"># Scan for malware or viruses using Clamav</span>
+                            $ wget http://www.eicar.org/download/eicar.com
+                            $ curl -X PUT --upload-file ./eicar.com {{.WebAddress}}eicar.com/scan
+
+                            <span class="code-title"># Upload malware to VirusTotal, get a permalink in return</span>
+                            $ curl -X PUT --upload-file nhgbhhj {{.WebAddress}}test.txt/virustotal
+                        </code>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <h3>{{.T.Tr "index.mysql_title"}}</h3>
+                    <div class="terminal-top">
+                    </div>
+                    <div class="terminal">
+                        <code class="code-wrapper"><span class="code-title"># Backup, encrypt and transfer</span>
+                            $ mysqldump --all-databases|gzip|gpg -ac -o-|curl -X PUT --upload-file "-" {{.WebAddress}}test.txt</code>
+                    </div>
+                </div>
+            </div>
+            <div class="row">
+                <div class="col-md-6">
+                    <h3>{{.T.Tr "index.email_title"}}</h3>
+                    <div class="terminal-top">
+                    </div>
+                    <div class="terminal">
+                        <code class="code-wrapper"><span class="code-title"># Transfer and send email with link (uses shell function)</span>
+                            $ transfer /tmp/hello.txt | mail -s "Hello World" user@yourmaildomain.com
+                        </code>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <h3>{{.T.Tr "index.keybase_using"}} <a href="https://keybase.io/">Keybase.io</a></h3>
+                    <div class="terminal-top">
+                    </div>
+                    <div class="terminal">
+                        <code class="code-wrapper"><span class="code-title"># Import keys from keybase</span>
+                            $ keybase track [them]
+                            <span class="code-title"># Encrypt for recipient(s)</span>
+                            $ cat somebackupfile.tar.gz | keybase encrypt [them] | curl --upload-file '-' {{.WebAddress}}test.txt
+                            <span class="code-title"># Decrypt</span>
+                            $ curl {{.WebAddress}}{{.SampleToken}}/test.md |keybase decrypt
+                        </code>
+                    </div>
+                </div>
+            </div>
+            <div class="row">
+                <div class="col-md-6">
+                    <h3>{{.T.Tr "index.wget_title"}}</h3>
+                    <div class="terminal-top">
+                    </div>
+                    <div class="terminal">
+                        <code class="code-wrapper"><span class="code-title"># wget</span>
+                            $ wget --method PUT --body-file=/tmp/file.tar {{.WebAddress}}file.tar -O - -nv
+                        </code>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <h3>{{.T.Tr "index.pound_title"}}</h3>
+                    <div class="terminal-top">
+                    </div>
+                    <div class="terminal">
+                        <code class="code-wrapper"><span class="code-title"># grep syslog for pound and transfer</span>
+                            $ cat /var/log/syslog|grep pound|curl --upload-file - {{.WebAddress}}pound.log
+                        </code>
+                    </div>
+                </div>
+            </div>
+            <div class="row">
+
+                <div class="col-md-6">
+                    <h3>{{.T.Tr "index.powershell_title"}}</h3>
+                    <div class="terminal-top">
+                    </div>
+                    <div class="terminal">
+                        <code class="code-wrapper"><span class="code-title"># Upload using Powershell</span>
+                            PS H:\&gt; invoke-webrequest -method put -infile .\file.txt {{.WebAddress}}file.txt
+                        </code>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <h3>{{.T.Tr "index.httpie_title"}}</h3>
+                    <div class="terminal-top">
+                    </div>
+                    <div class="terminal">
+                        <code class="code-wrapper"><span class="code-title"># HTTPie</span>
+                            $ http {{.WebAddress}} -vv &lt; /tmp/test.log
+                        </code>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="row">
+                <div class="col-md-6">
+                    <h3>{{.T.Tr "index.python_title"}}</h3>
+                    <div class="terminal-top">
+                    </div>
+                    <div class="terminal">
+                        <code class="code-wrapper">
+                            <span class="code-title"># transfersh-cli (https://github.com/tanrax/transfersh-cli)</span>
+                            $ transfersh photos.zip
+                            <span class="code-title"># Uploading file</span>
+                            <span class="code-title"># Download from here: {{.WebAddress}}{{.SampleToken}}/photos.zip</span>
+                            <span class="code-title"># It has also been copied to the clipboard!</span>
+                        </code>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <h3>{{.T.Tr "index.openssl_title"}}</h3>
+                    <div class="terminal-top">
+                    </div>
+                    <div class="terminal">
+                        <code class="code-wrapper"><span class="code-title"># Encrypt files with password using openssl</span>
+                            $ cat /tmp/hello.txt|openssl aes-256-cbc -pbkdf2 -e|curl -X PUT --upload-file "-" {{.WebAddress}}test.txt
+
+                            <span class="code-title"># Download and decrypt</span>
+                            $ curl {{.WebAddress}}{{.SampleToken}}/test.txt|openssl aes-256-cbc -pbkdf2 -d > /tmp/hello.txt
+                        </code>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="row">
+                <div class="col-md-6">
+                    <h3>{{.T.Tr "index.windows_title"}}</h3>
+                    <div class="terminal-top">
+                    </div>
+                    <div class="terminal">
+                        <code class="code-wrapper"><span class="code-title">#Save this as transfer.cmd in Windows 10 (which has curl.exe)</span>
+@echo off
+setlocal EnableDelayedExpansion EnableExtensions
+goto main
+:usage
+  echo No arguments specified. &gt;&amp;2
+  echo Usage: &gt;&amp;2
+  echo   transfer ^&lt;file^|directory^&gt; &gt;&amp;2        
+  echo   ... ^| transfer ^&lt;file_name^&gt; &gt;&amp;2       
+  exit /b 1
+:main
+  if "%~1" == "" goto usage
+  timeout.exe /t 0 &gt;nul 2&gt;nul || goto not_tty
+  set "file=%~1"
+  for %%A in ("%file%") do set "file_name=%%~nxA"
+  if exist "%file_name%" goto file_exists
+    echo %file%: No such file or directory &gt;&amp;2
+    exit /b 1
+:file_exists
+  if not exist "%file%\" goto not_a_directory
+  set "file_name=%file_name%.zip"
+  pushd "%file%" || exit /b 1
+  set "full_name=%temp%\%file_name%"
+  powershell.exe -Command "Get-ChildItem -Path . -Recurse | Compress-Archive -DestinationPath ""%full_name%"""
+  curl.exe --progress-bar --upload-file "%full_name%" "{{.WebAddress}}%file_name%"
+  popd
+  goto :eof
+:not_a_directory
+  curl.exe --progress-bar --upload-file "%file%" "{{.WebAddress}}%file_name%"
+  goto :eof
+:not_tty
+  set "file_name=%~1"
+  curl.exe --progress-bar --upload-file - "{{.WebAddress}}%file_name%"
+  goto :eof
+                        </code>
+                    </div>
+                </div>               
+                <div class="col-md-6">
+                    <h3>{{.T.Tr "index.send_example_title"}}</h3>
+                    <div class="terminal-top">
+                    </div>
+                    <div class="terminal">
+                        <code class="code-wrapper"><span class="code-title"># Your awesome sample will be put here</span>
+                        </code>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section id="share">
+    <div class="wrapper">
+        <h2 class="page-title">{{.T.Tr "index.github_title"}}</h2>
+        <br>
+        <br>
+
+        <iframe src="https://ghbtns.com/github-btn.html?user=dutchcoders&repo=transfer.sh&type=follow&count=true&size=large" allowtransparency="true" frameborder="0" scrolling="0" width="250" height="50"></iframe>
+        <iframe src="https://ghbtns.com/github-btn.html?user=dutchcoders&repo=transfer.sh&type=watch&count=true&size=large" allowtransparency="true" frameborder="0" scrolling="0" width="200" height="50"></iframe>
+    </div>
+</section>
+<section id="reviews">
+    <div class="wrapper">
+        <div class="row">
+            <div class="col-md-8 col-md-offset-2 col-xs-12">
+                <blockquote class="twitter-tweet tweet-xl" lang="en">
+                    <a href="https://twitter.com/FloifyDave/status/517383101425516544">
+                        <img class="twitter-profile" src="images/reviews/dave.jpg" alt="">
+                    </a>
+                    <p><a href="https://twitter.com/dutchcoders">@dutchcoders</a> Thanks for transfer.sh. Just used it for a production purpose for a customer. So great, so easy, so https. :)</p>
+                    <a href="https://twitter.com/FloifyDave/status/517383101425516544">
+                        &mdash; Dave Sims (@FloifyDave)</a>
+                </blockquote>
+            </div>
+        </div>
+        <div class="row">
+            <div class="col-md-6 col-xs-12">
+                <blockquote class="twitter-tweet" lang="en">
+                    <a href="https://twitter.com/kareemk/status/517029789191118849">
+                        <img class="twitter-profile" src="images/reviews/kareem.jpg" alt="">
+                    </a>
+                    <p><a href="https://twitter.com/dutchcoders">@dutchcoders</a> love transfer.sh! any change we can *pay* for a self-hosted version?</p><a href="https://twitter.com/kareemk/status/517029789191118849">&mdash; Kareem Kouddous (@kareemk) </a>
+                </blockquote>
+            </div>
+            <div class="col-md-6 col-xs-12">
+                <blockquote class="twitter-tweet" lang="en">
+                    <a href="https://twitter.com/drakpz/status/517008058841829376">
+                        <img class="twitter-profile" src="images/reviews/pg.jpeg" alt="">
+                    </a>
+                    <p><a href="http://t.co/JomAmqWYEB">http://t.co/JomAmqWYEB</a> by <a href="https://twitter.com/dutchcoders">@dutchcoders</a> is pure awesomeness! any chance of source on github? :-)</p><a href="https://twitter.com/drakpz/status/517008058841829376">&mdash; PJ Spagnolatti (@drakpz)</a>
+                </blockquote>
+            </div>
+        </div>
+        <div class="row">
+            <div class="col-md-6 col-xs-12">
+                <blockquote class="twitter-tweet" lang="en">
+                    <a href="https://twitter.com/jacoblindgren11/status/516975006501203968">
+                        <img class="twitter-profile" src="images/reviews/jacob.jpg" alt="">
+                    </a>
+                    <p>Love transfer.sh! Will be using it from now on! Thanks for the amazing service we can use from the CLI <a href="https://twitter.com/dutchcoders">@dutchcoders</a>
+                    </p><a href="https://twitter.com/jacoblindgren11/status/516975006501203968">&mdash; Jacob Lindgren (@jacoblindgren11) </a>
+                </blockquote>
+            </div>
+            <div class="col-md-6 col-xs-12">
+                <blockquote class="twitter-tweet" lang="en">
+                    <a href="https://twitter.com/arvestad/status/519507976491499521">
+                        <img class="twitter-profile" src="images/reviews/lars.jpg" alt="">
+                    </a>
+                    <p>transfer.sh is my latest fav service! Try simple command-line and web file sharing! <a href="https://t.co/FSrsb1JKJd">https://t.co/FSrsb1JKJd</a>&#10;Thanks <a href="https://twitter.com/dutchcoders">@dutchcoders</a> !</p> <a href="https://twitter.com/arvestad/status/519507976491499521">&mdash; Lars Arvestad (@arvestad)</a>
+                </blockquote>
+            </div>
+        </div>
+    </div>
+</section>
+
+
+
+<section id="share">
+    <div class="wrapper">
+        <h2 class="page-title">{{.T.Tr "index.share_love"}}</h2>
+        <ul class="share-buttons">
+            <li>
+                <a href="https://www.facebook.com/sharer/sharer.php?u=http%3A%2F%2Ftransfer.sh&t=" target="_blank" onclick="window.open('https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(document.URL) + '&t=' + encodeURIComponent(document.URL)); return false;"> <i class="icon-facebook"></i>
+                </a>
+            </li>
+            <li>
+                <a href="https://twitter.com/intent/tweet?source=http%3A%2F%2Ftransfer.sh&text=:%20http%3A%2F%2Ftransfer.sh" target="_blank" title="Tweet" onclick="window.open('https://twitter.com/intent/tweet?text=' + encodeURIComponent(document.title) + ':%20'  + encodeURIComponent(document.URL)); return false;"> <i class="icon-twitter"></i>
+            </li>
+            <li>
+                <a href="http://www.linkedin.com/shareArticle?mini=true&url=http%3A%2F%2Ftransfer.sh&title=&summary=&source=http%3A%2F%2Ftransfer.sh" target="_blank" title="Share on LinkedIn" onclick="window.open('http://www.linkedin.com/shareArticle?mini=true&url=' + encodeURIComponent(document.URL) + '&title=' +  encodeURIComponent(document.title)); return false;"> <i class="icon-linkedin"></i>
+                </a>
+            </li>
+        </ul>
+    </div>
+</section>
+
+
+<section id="contact">
+    <div class="wrapper">
+        <i class="icon-mail"></i>
+        <h2 class="page-title">
+            {{.T.Tr "index.contact_title"}}
+        </h2>
+        <a href="mailto:{{.EmailContact}}" data-uv-trigger class="btn-cta">{{.T.Tr "nav.contact"}}</a>
+    </div>
+</section>
+
+
+<footer>
+    <div class="wrapper">
+        <img src="images/Logo-orange.png" alt="{{.T.Tr "footer.alt"}}">
+        <p>{{.T.Tr "footer.made_with"}} <i class="icon-heart"></i> {{.T.Tr "footer.by"}} <a href="http://blog.dutchcoders.io/" title="Dutch Coders">Dutch Coders</a>
+        </p>
+    </div>
+
+</footer>
+
+
+<a href="https://github.com/dutchcoders/transfer.sh/"><img style="position: absolute; top: 0; right: 0; border: 0;" src="https://camo.githubusercontent.com/38ef81f8aca64bb9a64448d0d70f1308ef5341ab/68747470733a2f2f73332e616d617a6f6e6177732e636f6d2f6769746875622f726962626f6e732f666f726b6d655f72696768745f6461726b626c75655f3132313632312e706e67" alt="Fork me on GitHub" data-canonical-src="https://s3.amazonaws.com/github/ribbons/forkme_right_darkblue_121621.png"></a>
+
+    <script>
+    (function() {
+      var userVoiceKey = "{{.UserVoiceKey}}";
+      if (userVoiceKey != "") {
+        var uv = document.createElement('script');
+        uv.type = 'text/javascript';
+        uv.async = true;
+        uv.src = '//widget.uservoice.com/{{.UserVoiceKey}}.js';
+        var s = document.getElementsByTagName('script')[0];
+        s.parentNode.insertBefore(uv, s)
+      }
+    })()
+    </script>
+
+    <!--[if lt IE 7]>
+      <p class="browsehappy">You are using an <strong>outdated</strong> browser. Please <a href="http://browsehappy.com/">upgrade your browser</a> to improve your experience.</p>
+    <![endif]-->
+
+   
+  
+
+    <script src="./scripts/main.js"></script>
+
+
+
+
+</body>
+
+</html>

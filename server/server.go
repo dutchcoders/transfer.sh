@@ -467,6 +467,12 @@ func (s *Server) Run() {
 				}
 			}
 		}
+
+		// The localized templates shipped with this repository override the
+		// copies from the transfer.sh-web module parsed above.
+		if err := parseEmbeddedTemplates(); err != nil {
+			s.logger.Panicf("Unable to parse embedded web templates: %s", err)
+		}
 	}
 
 	staticHandler := http.FileServer(fs)

@@ -292,7 +292,10 @@ func canContainsXSS(contentType string) bool {
 
 /* The preview handler will show a preview of the content for browsers (accept type text/html), and referer is not transfer.sh */
 func (s *Server) previewHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Vary", "Range, Referer, X-Decrypt-Password")
+	w.Header().Set("Vary", "Range, Referer, X-Decrypt-Password, Accept-Language")
+
+	lang := LanguageFromRequest(r)
+	tr := NewTranslator(lang)
 
 	vars := mux.Vars(r)
 
@@ -383,6 +386,9 @@ func (s *Server) previewHandler(w http.ResponseWriter, r *http.Request) {
 		GAKey          string
 		UserVoiceKey   string
 		QRCode         string
+		Lang           string
+		Dir            string
+		T              Translator
 	}{
 		contentType,
 		content,
@@ -396,6 +402,9 @@ func (s *Server) previewHandler(w http.ResponseWriter, r *http.Request) {
 		s.gaKey,
 		s.userVoiceKey,
 		qrCode,
+		tr.Lang,
+		tr.Dir,
+		tr,
 	}
 
 	if err := htmlTemplates.ExecuteTemplate(w, templatePath, data); err != nil {
@@ -413,6 +422,9 @@ func (s *Server) viewHandler(w http.ResponseWriter, r *http.Request) {
 
 	hostname := getURL(r, s.proxyPort).Host
 	webAddress := resolveWebAddress(r, s.proxyPath, s.proxyPort)
+
+	lang := LanguageFromRequest(r)
+	tr := NewTranslator(lang)
 
 	maxUploadSize := ""
 	if s.maxUploadSize > 0 {
@@ -434,6 +446,9 @@ func (s *Server) viewHandler(w http.ResponseWriter, r *http.Request) {
 		MaxUploadSize string
 		SampleToken   string
 		SampleToken2  string
+		Lang          string
+		Dir           string
+		T             Translator
 	}{
 		hostname,
 		webAddress,
@@ -444,9 +459,12 @@ func (s *Server) viewHandler(w http.ResponseWriter, r *http.Request) {
 		maxUploadSize,
 		token(s.randomTokenLength),
 		token(s.randomTokenLength),
+		tr.Lang,
+		tr.Dir,
+		tr,
 	}
 
-	w.Header().Set("Vary", "Accept")
+	w.Header().Set("Vary", "Accept, Accept-Language")
 	if acceptsHTML(r.Header) {
 		if err := htmlTemplates.ExecuteTemplate(w, "index.html", data); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)

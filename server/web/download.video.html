@@ -1,0 +1,153 @@
+<!doctype html>
+<!--[if lt IE 7]>      <html class="no-js lt-ie9 lt-ie8 lt-ie7"> <![endif]-->
+<!--[if IE 7]>         <html class="no-js lt-ie9 lt-ie8"> <![endif]-->
+<!--[if IE 8]>         <html class="no-js lt-ie9"> <![endif]-->
+<!--[if gt IE 8]><!-->
+<html class="no-js" lang="{{.Lang}}" dir="{{.Dir}}">
+<!--<![endif]-->
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>{{.Hostname}} - {{.T.Tr "meta.tagline"}}</title>
+    <meta name="description" content="{{.T.Tr "meta.tagline"}}">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Place favicon.ico and apple-touch-icon.png in the root directory -->
+    <link rel="stylesheet" href="../styles/main.css">
+    <link href='../fonts/fonts.css?family=Source+Sans+Pro:100,200,300' rel='stylesheet' type='text/css'>
+    <link href='../fonts/fonts.css?family=Droid+Sans+Mono' rel='stylesheet' type='text/css'>
+    <script src="../scripts/vendor/modernizr.js"></script>
+</head>
+
+
+<body  id="download">
+<script src="../scripts/vendor/video.js"></script>
+
+    <script>
+      var gaKey = "{{.GAKey}}";
+      if (gaKey != "") {
+        (function(i, s, o, g, r, a, m) {
+          i['GoogleAnalyticsObject'] = r;
+          i[r] = i[r] || function() {
+            (i[r].q = i[r].q || []).push(arguments)
+          }, i[r].l = 1 * new Date();
+          a = s.createElement(o),
+            m = s.getElementsByTagName(o)[0];
+          a.async = 1;
+          a.src = g;
+          m.parentNode.insertBefore(a, m)
+        })(window, document, 'script', '//www.google-analytics.com/analytics.js', 'ga');
+        ga('create', gaKey, 'transfer.sh');
+        ga('send', 'pageview');
+      }
+    </script>
+
+    <div id="navigation">
+        <div class="wrapper">
+            <a href="/">
+                <h1>{{.Hostname}}</h1>
+            </a>
+            <ul class="hidden-xs">
+                <li><a href="../">{{.T.Tr "nav.home"}}</a>
+                </li>
+                <li><a href="../#samples">{{.T.Tr "nav.samples"}}</a>
+                </li>
+                <li><a href="../#contact">{{.T.Tr "nav.contact"}}</a>
+                </li>
+            </ul>
+        </div>
+    </div>
+
+<section id="home">
+    <div class="wrapper">
+
+        <br/>
+        <h2 class="page-title">{{.Filename}}</h2>
+        <h4>{{.T.Tr "download.type"}} <b>{{.ContentType}}</b></h4>
+        <h4>{{.T.Tr "download.size"}} <b>{{.ContentLength | format "#,###."}}</b> {{.T.Tr "download.bytes"}}</h4>
+
+        <a href="{{.URLGet}}" class="btn-cta btn">{{.T.Tr "download.button"}}</i> </a> <br/><br/>
+        <div class="qrcode">
+                <img src="data:image/png;base64,{{.QRCode}}"/>
+        </div>
+
+
+        <div class="row animated fadeInDown">
+            <div id="from-terminal" class=" box col-md-8  col-md-offset-2 col-xs-12">
+                <div class="terminal-top">
+
+                </div>
+                <div id="terminal" class="terminal preview-image">
+                    <video id="video-player"
+                           class="video-js vjs-default-skin"
+                           controls
+                           preload="auto"
+                           data-setup='{}'>
+                        <source src="{{.URL}}" type="{{.ContentType}}"></source>
+                    </video>
+                </div>
+            </div>
+        </div>
+        <br/>
+
+<a href="{{.URL}}" id="fire-delete" class="btn-cta btn">{{.T.Tr "download.delete"}}</i> </a> <br/><br/>
+<div class="delete-modal row animated fadeInDown">
+  <div id="from-terminal" class=" box col-md-8  col-md-offset-2 col-xs-12">
+    <div class="terminal-top">
+    </div>
+    <div class="terminal">
+      <div id="web">
+        <input type="text" id="deletion-token" value="" placeholder="{{.T.Tr "download.delete_token"}}">
+        <a href="#" id="confirm-delete" class="btn-cta btn">{{.T.Tr "download.confirm"}}</i> </a> <br/><br/>
+      </div>
+      <div id="error"></div>
+    </div>
+  </div>
+</div>
+
+
+        <br/>
+    </div>
+
+</section>
+
+<footer>
+    <div class="wrapper">
+        <img src="../images/Logo-orange.png" alt="{{.T.Tr "footer.alt"}}">
+        <p>{{.T.Tr "footer.made_with"}} <i class="icon-heart"></i> {{.T.Tr "footer.by"}} <a href="http://blog.dutchcoders.io/" title="Dutch Coders">Dutch Coders</a>
+        </p>
+    </div>
+
+</footer>
+
+
+<a href="https://github.com/dutchcoders/transfer.sh/"><img style="position: absolute; top: 0; right: 0; border: 0;" src="https://camo.githubusercontent.com/38ef81f8aca64bb9a64448d0d70f1308ef5341ab/68747470733a2f2f73332e616d617a6f6e6177732e636f6d2f6769746875622f726962626f6e732f666f726b6d655f72696768745f6461726b626c75655f3132313632312e706e67" alt="Fork me on GitHub" data-canonical-src="https://s3.amazonaws.com/github/ribbons/forkme_right_darkblue_121621.png"></a>
+
+    <script>
+    (function() {
+      var userVoiceKey = "{{.UserVoiceKey}}";
+      if (userVoiceKey != "") {
+        var uv = document.createElement('script');
+        uv.type = 'text/javascript';
+        uv.async = true;
+        uv.src = '//widget.uservoice.com/{{.UserVoiceKey}}.js';
+        var s = document.getElementsByTagName('script')[0];
+        s.parentNode.insertBefore(uv, s)
+      }
+    })()
+    </script>
+
+    <!--[if lt IE 7]>
+      <p class="browsehappy">You are using an <strong>outdated</strong> browser. Please <a href="http://browsehappy.com/">upgrade your browser</a> to improve your experience.</p>
+    <![endif]-->
+
+   
+  
+
+    <script src="../scripts/main.js"></script>
+
+
+
+</body>
+
+</html>

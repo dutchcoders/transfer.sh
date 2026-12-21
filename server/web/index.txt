@@ -1,0 +1,43 @@
+{{.Hostname}}: {{.T.Tr "index.hero_title"}} 
+===
+{{.T.Tr "text.made_with"}} 
+
+{{.T.Tr "text.upload"}}
+$ curl --upload-file ./hello.txt {{.WebAddress}}hello.txt
+
+{{.T.Tr "text.gpg_upload"}}
+$ cat /tmp/hello.txt|gpg -ac -o-|curl -X PUT --upload-file "-" {{.WebAddress}}test.txt
+
+{{.T.Tr "text.gpg_download"}}
+$ curl {{.WebAddress}}{{.SampleToken}}/test.txt|gpg -o- > /tmp/hello.txt
+
+{{.T.Tr "text.openssl_upload"}}
+$ cat /tmp/hello.txt|openssl aes-256-cbc -pbkdf2 -e|curl -X PUT --upload-file "-" {{.WebAddress}}test.txt
+
+{{.T.Tr "text.openssl_download"}}
+$ curl {{.WebAddress}}{{.SampleToken}}/test.txt|openssl aes-256-cbc -pbkdf2 -d > /tmp/hello.txt
+
+{{.T.Tr "text.pound"}}
+cat /var/log/syslog|grep pound|curl --upload-file - {{.WebAddress}}pound.log
+
+{{.T.Tr "text.keybase"}}
+# import keys from keybase
+$ keybase track [them]
+
+# encrypt for recipients
+$ cat somebackupfile.tar.gz | keybase encrypt [them] | curl --upload-file '-' {{.WebAddress}}test.txt
+
+# decrypt
+$ curl {{.WebAddress}}{{.SampleToken}}/test.md |keybase decrypt
+
+{{.T.Tr "text.virustotal"}}
+$ curl -X PUT --upload-file nhgbhhj {{.WebAddress}}test.txt/virustotal
+
+{{.T.Tr "text.scan"}}
+$ curl -X PUT --upload-file nhgbhhj {{.WebAddress}}test.txt/scan
+
+{{.T.Tr "text.shell_function"}}
+===
+transfer(){ if [ $# -eq 0 ];then echo "No arguments specified.\nUsage:\n  transfer <file|directory>\n  ... | transfer <file_name>">&2;return 1;fi;if tty -s;then file="$1";file_name=$(basename "$file");if [ ! -e "$file" ];then echo "$file: No such file or directory">&2;return 1;fi;if [ -d "$file" ];then file_name="$file_name.zip" ,;(cd "$file"&&zip -r -q - .)|curl --progress-bar --upload-file "-" "{{.WebAddress}}$file_name"|tee /dev/null,;else cat "$file"|curl --progress-bar --upload-file "-" "{{.WebAddress}}/$file_name"|tee /dev/null;fi;else file_name=$1;curl --progress-bar --upload-file "-" "{{.WebAddress}}/$file_name"|tee /dev/null;fi;}
+===
+$ transfer test.txt
