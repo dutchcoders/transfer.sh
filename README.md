@@ -431,7 +431,7 @@ You need to create an OAuth Client id from console.cloud.google.com, download th
 ### Bash, ash and zsh (multiple files uploaded as zip archive)
 ##### Add this to .bashrc or .zshrc or its equivalent
 ```bash
-transfer() (if [ $# -eq 0 ]; then printf "No arguments specified.\nUsage:\n transfer <file|directory>\n ... | transfer <file_name>\n">&2; return 1; fi; file_name=$(basename "$1"); if [ -t 0 ]; then file="$1"; if [ ! -e "$file" ]; then echo "$file: No such file or directory">&2; return 1; fi; if [ -d "$file" ]; then cd "$file" || return 1; file_name="$file_name.zip"; set -- zip -r -q - .; else set -- cat "$file"; fi; else set -- cat; fi; url=$("$@" | curl --silent --show-error --progress-bar --upload-file "-" "https://transfer.sh/$file_name"); echo "$url"; )
+transfer() (if [ $# -eq 0 ]; then printf "No arguments specified.\nUsage:\n transfer <file|directory>\n ... | transfer <file_name>\n">&2; return 1; fi; file="$1"; if [ -t 0 ] && [ ! -e "$file" ]; then echo "$file: No such file or directory">&2; return 1; fi; case "$file" in /*) ;; *) file="./$file";; esac; if [ ! -t 0 ] || [ -d "$file" ]; then tmpdir=$(mktemp -d) || return 1; trap 'rm -rf "$tmpdir"' EXIT; trap 'exit 1' HUP INT TERM; file_name=$(basename "$file") || return 1; if [ -t 0 ]; then (cd "$file" && zip -r -q - .) > "$tmpdir/$file_name.zip" || return 1; file="$tmpdir/$file_name.zip"; else file="$tmpdir/$file_name"; cat > "$file" || return 1; fi; fi; url=$(curl --silent --show-error --progress-bar --fail --globoff --upload-file "$file" "https://transfer.sh/") || return $?; echo "$url"; )
 ```
 
 <br />
