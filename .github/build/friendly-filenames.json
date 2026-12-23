@@ -29,5 +29,6 @@
     "openbsd-arm7": { "friendlyName": "openbsd-arm32-v7a" },
     "windows-386": { "friendlyName": "windows-386" },
     "windows-amd64": { "friendlyName": "windows-amd64" },
+    "windows-arm64": { "friendlyName": "windows-arm64" },
     "windows-arm7": { "friendlyName": "windows-arm32-v7a" }
   }
