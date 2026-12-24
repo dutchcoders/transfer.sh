@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -121,7 +122,12 @@ func (s *LocalStorage) Put(_ context.Context, token string, filename string, rea
 		return err
 	}
 
-	f, err = os.OpenFile(filepath.Join(path, filename), os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0600)
+	filePath, err := safeJoinWithinBase(path, filename)
+	if err != nil {
+		return err
+	}
+
+	f, err = os.OpenFile(filePath, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0600)
 	defer CloseCheck(f)
 
 	if err != nil {
@@ -136,3 +142,25 @@ func (s *LocalStorage) Put(_ context.Context, token string, filename string, rea
 }
 
 func (s *LocalStorage) IsRangeSupported() bool { return true }
+
+// safeJoinWithinBase joins base and parts like filepath.Join, and returns an
+// error if the result would be outside base.
+func safeJoinWithinBase(base string, parts ...string) (string, error) {
+	b, err := filepath.Abs(base)
+	if err != nil {
+		return "", err
+	}
+
+	joined := filepath.Join(append([]string{base}, parts...)...)
+
+	p, err := filepath.Abs(joined)
+	if err != nil {
+		return "", err
+	}
+
+	if p != b && !strings.HasPrefix(p, b+string(filepath.Separator)) {
+		return "", fmt.Errorf("path %q escapes base directory %q", filepath.Join(parts...), base)
+	}
+
+	return joined, nil
+}
