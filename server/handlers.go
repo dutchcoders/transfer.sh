@@ -39,6 +39,7 @@ import (
 	"html"
 	htmlTemplate "html/template"
 	"io"
+	"log"
 	"math"
 	"mime"
 	"net"
@@ -441,8 +442,8 @@ func (s *Server) viewHandler(w http.ResponseWriter, r *http.Request) {
 		s.userVoiceKey,
 		purgeTime,
 		maxUploadSize,
-		token(s.randomTokenLength),
-		token(s.randomTokenLength),
+		token(s.randomTokenLength, s.logger),
+		token(s.randomTokenLength, s.logger),
 	}
 
 	w.Header().Set("Vary", "Accept")
@@ -491,7 +492,7 @@ func (s *Server) postHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token := token(s.randomTokenLength)
+	token := token(s.randomTokenLength, s.logger)
 
 	w.Header().Set("Content-Type", "text/plain")
 
@@ -556,7 +557,7 @@ func (s *Server) postHandler(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 
-			metadata, err := metadataForRequest(contentType, contentLength, s.randomTokenLength, r)
+			metadata, err := metadataForRequest(contentType, contentLength, s.randomTokenLength, s.logger, r)
 			if err != nil {
 				s.logger.Print(err)
 				http.Error(w, err.Error(), http.StatusBadRequest)
@@ -638,14 +639,14 @@ type metadata struct {
 	DecryptedContentType string
 }
 
-func metadataForRequest(contentType string, contentLength int64, randomTokenLength int, r *http.Request) (metadata, error) {
+func metadataForRequest(contentType string, contentLength int64, randomTokenLength int, logger *log.Logger, r *http.Request) (metadata, error) {
 	metadata := metadata{
 		ContentType:   strings.ToLower(contentType),
 		ContentLength: contentLength,
 		MaxDate:       time.Time{},
 		Downloads:     0,
 		MaxDownloads:  -1,
-		DeletionToken: token(randomTokenLength) + token(randomTokenLength),
+		DeletionToken: token(randomTokenLength, logger) + token(randomTokenLength, logger),
 	}
 
 	if v := r.Header.Get("Max-Downloads"); v == "" {
@@ -748,9 +749,9 @@ func (s *Server) putHandler(w http.ResponseWriter, r *http.Request) {
 
 	contentType := mime.TypeByExtension(filepath.Ext(vars["filename"]))
 
-	token := token(s.randomTokenLength)
+	token := token(s.randomTokenLength, s.logger)
 
-	metadata, err := metadataForRequest(contentType, contentLength, s.randomTokenLength, r)
+	metadata, err := metadataForRequest(contentType, contentLength, s.randomTokenLength, s.logger, r)
 	if err != nil {
 		s.logger.Print(err)
 		http.Error(w, err.Error(), http.StatusBadRequest)
