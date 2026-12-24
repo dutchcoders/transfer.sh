@@ -87,6 +87,21 @@ const maxDays = int64(time.Duration(math.MaxInt64) / (24 * time.Hour))
 // the client as the 400 body, so it is the same message as before.
 var errInvalidMaxDays = errors.New("Invalid MaxDate, make sure Max-Days is smaller than 290 years") //nolint:staticcheck // ST1005: user facing message
 
+// fileInArchive is a file requested for an archive, with the name it gets in
+// the archive.
+type fileInArchive struct {
+	token    string
+	filename string
+	name     string
+}
+
+// download is a file about to be served, with the metadata read for it.
+type download struct {
+	token    string
+	filename string
+	metadata metadata
+}
+
 var (
 	htmlTemplates = initHTMLTemplates()
 	textTemplates = initTextTemplates()
@@ -974,17 +989,11 @@ func (s *Server) readMetadata(ctx context.Context, token, filename string) (meta
 	return metadata, nil
 }
 
-// download is a file about to be served, with the metadata read for it.
-type download struct {
-	token, filename string
-	metadata        metadata
-}
-
 // countDownloads adds one download to every file that has a download limit
-// and saves all their metadata in a single storage call. Files without a
-// limit are left alone. The caller holds the locks of all the files.
+// and saves their metadata. Files without a limit are left alone. The caller
+// holds the locks of all the files.
 func (s *Server) countDownloads(ctx context.Context, downloads []download) error {
-	var objects []storage.Object
+	var counted []*download
 
 	for i := range downloads {
 		d := &downloads[i]
@@ -993,29 +1002,41 @@ func (s *Server) countDownloads(ctx context.Context, downloads []download) error
 		}
 
 		d.metadata.Downloads++
+		counted = append(counted, d)
+	}
 
-		buffer := &bytes.Buffer{}
-		if err := json.NewEncoder(buffer).Encode(d.metadata); err != nil {
-			return errors.New("could not encode metadata")
+	return s.putEachMetadata(ctx, counted)
+}
+
+// putEachMetadata saves the metadata of the downloads one after the other.
+// If one cannot be saved, the ones saved before it get their previous count
+// back, so a failed request leaves the counts as they were. Putting a count
+// back can fail too; that is only logged.
+func (s *Server) putEachMetadata(ctx context.Context, downloads []*download) error {
+	for i, d := range downloads {
+		if err := s.putMetadata(ctx, d.token, d.filename, d.metadata); err != nil {
+			for _, saved := range downloads[:i] {
+				previous := saved.metadata
+				previous.Downloads--
+				if err := s.putMetadata(ctx, saved.token, saved.filename, previous); err != nil {
+					s.logger.Printf("Error putting back the download count of %s/%s: %s", saved.token, saved.filename, err.Error())
+				}
+			}
+
+			return fmt.Errorf("could not save the metadata of %s/%s: %w", d.token, d.filename, err)
 		}
-
-		objects = append(objects, storage.Object{
-			Token:       d.token,
-			Filename:    fmt.Sprintf("%s.metadata", d.filename),
-			ContentType: "text/json",
-			Content:     buffer.Bytes(),
-		})
-	}
-
-	if len(objects) == 0 {
-		return nil
-	}
-
-	if err := s.storage.PutMany(ctx, objects); err != nil {
-		return fmt.Errorf("could not save metadata: %w", err)
 	}
 
 	return nil
+}
+
+func (s *Server) putMetadata(ctx context.Context, token, filename string, metadata metadata) error {
+	buffer := &bytes.Buffer{}
+	if err := json.NewEncoder(buffer).Encode(metadata); err != nil {
+		return errors.New("could not encode metadata")
+	}
+
+	return s.storage.Put(ctx, token, fmt.Sprintf("%s.metadata", filename), buffer, "text/json", uint64(buffer.Len()))
 }
 
 func (s *Server) checkDeletionToken(ctx context.Context, deletionToken, token, filename string) error {
@@ -1082,22 +1103,16 @@ func (s *Server) deleteHandler(w http.ResponseWriter, r *http.Request) {
 func (s *Server) zipHandler(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 
-	files := vars["files"]
-
-	var requested []archivedFile
-	for _, key := range strings.Split(files, ",") {
-		key = resolveKey(key, s.proxyPath)
-
-		token := strings.Split(key, "/")[0]
-		filename := sanitize(strings.Split(key, "/")[1])
-
-		requested = append(requested, archivedFile{token, filename, strings.Split(key, "/")[1]})
+	requested, err := s.parseArchiveFiles(vars["files"], true)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
 	}
 
-	archived, err := s.prepareArchive(r.Context(), requested)
+	filesInArchive, err := s.lockForArchive(r.Context(), requested)
 	if err != nil {
 		s.logger.Printf("%s", err.Error())
-		http.Error(w, "Internal server error.", http.StatusInternalServerError)
+		http.Error(w, "Could not read or count the requested files.", http.StatusInternalServerError)
 		return
 	}
 
@@ -1108,7 +1123,7 @@ func (s *Server) zipHandler(w http.ResponseWriter, r *http.Request) {
 
 	zw := zip.NewWriter(w)
 
-	for _, f := range archived {
+	for _, f := range filesInArchive {
 		reader, _, err := s.storage.Get(r.Context(), f.token, f.filename, nil)
 		defer storage.CloseCheck(reader)
 
@@ -1163,19 +1178,37 @@ func tarHeader(name string, size int64) *tar.Header {
 	}
 }
 
-// archivedFile is a file requested for an archive, with the name it gets in
-// the archive.
-type archivedFile struct {
-	token, filename, name string
+// parseArchiveFiles reads the token/filename keys of an archive request.
+// Without sanitizeFilename the file is looked up by the name as given, as the
+// tar handler always did.
+func (s *Server) parseArchiveFiles(files string, sanitizeFilename bool) ([]fileInArchive, error) {
+	var requested []fileInArchive
+	for _, key := range strings.Split(files, ",") {
+		key = resolveKey(key, s.proxyPath)
+
+		parts := strings.Split(key, "/")
+		if len(parts) != 2 {
+			return nil, fmt.Errorf("invalid file %q, expected token/filename", key)
+		}
+
+		filename := parts[1]
+		if sanitizeFilename {
+			filename = sanitize(filename)
+		}
+
+		requested = append(requested, fileInArchive{token: parts[0], filename: filename, name: parts[1]})
+	}
+
+	return requested, nil
 }
 
-// prepareArchive picks the requested files that an archive can serve, and
+// lockForArchive picks the requested files that an archive can serve, and
 // counts a download for each of them before any of the archive is written.
 // It locks all the files at once and keeps them locked until the counts are
 // saved, so two archive requests cannot both serve a file that has a single
 // download left. Files that are missing or can no longer be downloaded are
 // left out; if the counts cannot be saved, the whole request fails.
-func (s *Server) prepareArchive(ctx context.Context, requested []archivedFile) ([]archivedFile, error) {
+func (s *Server) lockForArchive(ctx context.Context, requested []fileInArchive) ([]fileInArchive, error) {
 	keys := make([]string, len(requested))
 	for i, f := range requested {
 		keys[i] = path.Join(f.token, f.filename)
@@ -1184,15 +1217,15 @@ func (s *Server) prepareArchive(ctx context.Context, requested []archivedFile) (
 	unlock := s.lockFiles(keys)
 	defer unlock()
 
-	var archived []archivedFile
+	var filesInArchive []fileInArchive
 	var downloads []download
-	seen := map[string]bool{}
+	seen := map[string]struct{}{}
 
 	for i, f := range requested {
-		if seen[keys[i]] {
+		if _, ok := seen[keys[i]]; ok {
 			continue
 		}
-		seen[keys[i]] = true
+		seen[keys[i]] = struct{}{}
 
 		metadata, err := s.readMetadata(ctx, f.token, f.filename)
 		if err != nil {
@@ -1209,36 +1242,30 @@ func (s *Server) prepareArchive(ctx context.Context, requested []archivedFile) (
 			return nil, err
 		}
 
-		archived = append(archived, f)
-		downloads = append(downloads, download{f.token, f.filename, metadata})
+		filesInArchive = append(filesInArchive, f)
+		downloads = append(downloads, download{token: f.token, filename: f.filename, metadata: metadata})
 	}
 
 	if err := s.countDownloads(ctx, downloads); err != nil {
 		return nil, err
 	}
 
-	return archived, nil
+	return filesInArchive, nil
 }
 
 func (s *Server) tarGzHandler(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 
-	files := vars["files"]
-
-	var requested []archivedFile
-	for _, key := range strings.Split(files, ",") {
-		key = resolveKey(key, s.proxyPath)
-
-		token := strings.Split(key, "/")[0]
-		filename := sanitize(strings.Split(key, "/")[1])
-
-		requested = append(requested, archivedFile{token, filename, strings.Split(key, "/")[1]})
+	requested, err := s.parseArchiveFiles(vars["files"], true)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
 	}
 
-	archived, err := s.prepareArchive(r.Context(), requested)
+	filesInArchive, err := s.lockForArchive(r.Context(), requested)
 	if err != nil {
 		s.logger.Printf("%s", err.Error())
-		http.Error(w, "Internal server error.", http.StatusInternalServerError)
+		http.Error(w, "Could not read or count the requested files.", http.StatusInternalServerError)
 		return
 	}
 
@@ -1253,7 +1280,7 @@ func (s *Server) tarGzHandler(w http.ResponseWriter, r *http.Request) {
 	zw := tar.NewWriter(gw)
 	defer storage.CloseCheck(zw)
 
-	for _, f := range archived {
+	for _, f := range filesInArchive {
 		reader, contentLength, err := s.storage.Get(r.Context(), f.token, f.filename, nil)
 		defer storage.CloseCheck(reader)
 
@@ -1288,22 +1315,16 @@ func (s *Server) tarGzHandler(w http.ResponseWriter, r *http.Request) {
 func (s *Server) tarHandler(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 
-	files := vars["files"]
-
-	var requested []archivedFile
-	for _, key := range strings.Split(files, ",") {
-		key = resolveKey(key, s.proxyPath)
-
-		token := strings.Split(key, "/")[0]
-		filename := strings.Split(key, "/")[1]
-
-		requested = append(requested, archivedFile{token, filename, filename})
+	requested, err := s.parseArchiveFiles(vars["files"], false)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
 	}
 
-	archived, err := s.prepareArchive(r.Context(), requested)
+	filesInArchive, err := s.lockForArchive(r.Context(), requested)
 	if err != nil {
 		s.logger.Printf("%s", err.Error())
-		http.Error(w, "Internal server error.", http.StatusInternalServerError)
+		http.Error(w, "Could not read or count the requested files.", http.StatusInternalServerError)
 		return
 	}
 
@@ -1315,7 +1336,7 @@ func (s *Server) tarHandler(w http.ResponseWriter, r *http.Request) {
 	zw := tar.NewWriter(w)
 	defer storage.CloseCheck(zw)
 
-	for _, f := range archived {
+	for _, f := range filesInArchive {
 		reader, contentLength, err := s.storage.Get(r.Context(), f.token, f.filename, nil)
 		defer storage.CloseCheck(reader)
 
@@ -1457,7 +1478,7 @@ func (s *Server) getHandler(w http.ResponseWriter, r *http.Request) {
 
 	// count the download only once the file can be served, so a failed
 	// request (such as a wrong password) does not use one up
-	downloads := []download{{token, filename, metadata}}
+	downloads := []download{{token: token, filename: filename, metadata: metadata}}
 	if err := s.countDownloads(r.Context(), downloads); err != nil {
 		s.logger.Printf("Error metadata: %s", err.Error())
 		http.Error(w, "Could not save metadata", http.StatusInternalServerError)

@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	benchFiles        = 32
+	benchFiles        = 64
 	benchFileSize     = 16 << 10
 	benchArchiveFiles = 8
 )
@@ -70,14 +70,24 @@ func newBenchServer(b *testing.B, maxDownloads int) *Server {
 	return srvr
 }
 
-// benchArchiveKeys lists benchArchiveFiles files starting at file n, so
-// archive requests running in parallel share some of their files.
+// benchArchiveKeys lists benchArchiveFiles files starting at file n.
 func benchArchiveKeys(n int) string {
 	keys := make([]string, benchArchiveFiles)
 	for i := range keys {
 		keys[i] = fmt.Sprintf("tok/file%d.txt", (n+i)%benchFiles)
 	}
 	return strings.Join(keys, ",")
+}
+
+// benchArchiveStart picks the first file of an archive request. Shared: the
+// requests running in parallel share most of their files. Disjoint: every
+// worker has its own files, so requests never wait for each other's locks
+// (with up to benchFiles / benchArchiveFiles workers).
+func benchArchiveStart(shared bool, n, worker int) int {
+	if shared {
+		return n
+	}
+	return worker * benchArchiveFiles
 }
 
 // BenchmarkDownloads runs single file GETs and zip and tar archive requests in
@@ -96,33 +106,42 @@ func BenchmarkDownloads(b *testing.B) {
 
 		requests := []struct {
 			name    string
-			request func(n int) (http.HandlerFunc, *http.Request)
+			request func(n, worker int) (http.HandlerFunc, *http.Request)
 		}{
-			{"get", func(n int) (http.HandlerFunc, *http.Request) {
+			{"get", func(n, _ int) (http.HandlerFunc, *http.Request) {
 				filename := fmt.Sprintf("file%d.txt", n%benchFiles)
 				req := httptest.NewRequest("GET", "/tok/"+filename, nil)
 				return srvr.getHandler, mux.SetURLVars(req, map[string]string{"token": "tok", "filename": filename})
 			}},
-			{"zip", func(n int) (http.HandlerFunc, *http.Request) {
-				files := benchArchiveKeys(n)
-				req := httptest.NewRequest("GET", "/("+files+").zip", nil)
-				return srvr.zipHandler, mux.SetURLVars(req, map[string]string{"files": files})
-			}},
-			{"tar", func(n int) (http.HandlerFunc, *http.Request) {
-				files := benchArchiveKeys(n)
-				req := httptest.NewRequest("GET", "/("+files+").tar", nil)
-				return srvr.tarHandler, mux.SetURLVars(req, map[string]string{"files": files})
-			}},
+		}
+		for _, shared := range []bool{true, false} {
+			name := map[bool]string{true: "shared", false: "disjoint"}[shared]
+			requests = append(requests, []struct {
+				name    string
+				request func(n, worker int) (http.HandlerFunc, *http.Request)
+			}{
+				{"zip-" + name, func(n, worker int) (http.HandlerFunc, *http.Request) {
+					files := benchArchiveKeys(benchArchiveStart(shared, n, worker))
+					req := httptest.NewRequest("GET", "/("+files+").zip", nil)
+					return srvr.zipHandler, mux.SetURLVars(req, map[string]string{"files": files})
+				}},
+				{"tar-" + name, func(n, worker int) (http.HandlerFunc, *http.Request) {
+					files := benchArchiveKeys(benchArchiveStart(shared, n, worker))
+					req := httptest.NewRequest("GET", "/("+files+").tar", nil)
+					return srvr.tarHandler, mux.SetURLVars(req, map[string]string{"files": files})
+				}},
+			}...)
 		}
 
 		for _, request := range requests {
 			b.Run(request.name+"/"+limit.name, func(b *testing.B) {
-				var next atomic.Int64
+				var next, workers atomic.Int64
 				b.ReportAllocs()
 				b.ResetTimer()
 				b.RunParallel(func(pb *testing.PB) {
+					worker := int(workers.Add(1) - 1)
 					for pb.Next() {
-						handler, req := request.request(int(next.Add(1)))
+						handler, req := request.request(int(next.Add(1)), worker)
 						w := &benchResponseWriter{header: http.Header{}}
 						handler(w, req)
 						if w.code != 0 && w.code != http.StatusOK {

@@ -15,7 +15,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/dutchcoders/transfer.sh/server/storage"
 	"github.com/gorilla/mux"
@@ -302,11 +304,49 @@ func TestMissingFileDoesNotCount(t *testing.T) {
 	}
 }
 
-// Two archive requests at the same time for a file with one download left:
-// exactly one of them may include it.
+// pausingStorage is local storage that holds the first Head of once.txt
+// until release is closed, and counts the reads of its metadata.
+type pausingStorage struct {
+	*storage.LocalStorage
+	paused        chan struct{}
+	release       chan struct{}
+	pauseOnce     sync.Once
+	metadataReads atomic.Int32
+}
+
+func (s *pausingStorage) Head(ctx context.Context, token string, filename string) (uint64, error) {
+	if filename == "once.txt" {
+		s.pauseOnce.Do(func() {
+			close(s.paused)
+			<-s.release
+		})
+	}
+	return s.LocalStorage.Head(ctx, token, filename)
+}
+
+func (s *pausingStorage) Get(ctx context.Context, token string, filename string, rng *storage.Range) (io.ReadCloser, uint64, error) {
+	if filename == "once.txt.metadata" {
+		s.metadataReads.Add(1)
+	}
+	return s.LocalStorage.Get(ctx, token, filename, rng)
+}
+
+// Two archive requests for a file with one download left: the second one
+// starts while the first one is paused between reading the metadata and
+// saving the count, so they really overlap. The second one must wait for the
+// first one's locks, and exactly one archive may include the file.
 func TestParallelArchivesShareLastDownload(t *testing.T) {
 	for _, ext := range []string{"zip", "tar", "tar.gz"} {
-		srvr, st := newLimitTestServer(t)
+		logger := log.New(io.Discard, "", 0)
+		local, err := storage.NewLocalStorage(t.TempDir(), logger)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st := &pausingStorage{LocalStorage: local, paused: make(chan struct{}), release: make(chan struct{})}
+		srvr, err := New(UseStorage(st), Logger(logger))
+		if err != nil {
+			t.Fatal(err)
+		}
 		handler := map[string]http.HandlerFunc{
 			"zip":    srvr.zipHandler,
 			"tar":    srvr.tarHandler,
@@ -319,26 +359,40 @@ func TestParallelArchivesShareLastDownload(t *testing.T) {
 
 		// the two requests list the files in opposite orders
 		orders := []string{"tok/once.txt,tok/free.txt", "tok/free.txt,tok/once.txt"}
+		// each goroutine writes only its own element, so there is no race
 		bodies := make([][]byte, len(orders))
+		codes := make([]int, len(orders))
 		var wg sync.WaitGroup
-		for i, files := range orders {
+		request := func(i int) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
+				files := orders[i]
 				req := httptest.NewRequest("GET", "/("+files+")."+ext, nil)
 				req = mux.SetURLVars(req, map[string]string{"files": files})
 				w := httptest.NewRecorder()
 				handler(w, req)
-				if w.Code != http.StatusOK {
-					t.Errorf("%s: status %d, want 200", ext, w.Code)
-				}
-				bodies[i] = w.Body.Bytes()
+				codes[i], bodies[i] = w.Code, w.Body.Bytes()
 			}()
 		}
+
+		request(0)
+		<-st.paused // the first request holds the locks and has read the metadata
+		request(1)
+		// Without the locks the second request would read the metadata now.
+		// Give it time to get there; with the locks it waits instead.
+		time.Sleep(50 * time.Millisecond)
+		if n := st.metadataReads.Load(); n != 1 {
+			t.Fatalf("%s: once.txt metadata read %d times while the first request held its lock, want 1", ext, n)
+		}
+		close(st.release)
 		wg.Wait()
 
 		included := 0
-		for _, body := range bodies {
+		for i, body := range bodies {
+			if codes[i] != http.StatusOK {
+				t.Fatalf("%s: request %d status %d, want 200", ext, i, codes[i])
+			}
 			names := archiveNames(t, ext, body)
 			if !slices.Contains(names, "free.txt") {
 				t.Fatalf("%s: archive %v has no free.txt", ext, names)
@@ -359,17 +413,27 @@ func TestParallelArchivesShareLastDownload(t *testing.T) {
 	}
 }
 
-// failingPutManyStorage is local storage whose PutMany always fails.
-type failingPutManyStorage struct {
+// failingMetadataStorage is local storage that fails one metadata write,
+// the one after failAfter metadata files have been written.
+type failingMetadataStorage struct {
 	*storage.LocalStorage
+	failAfter int
+	written   int
 }
 
-func (failingPutManyStorage) PutMany(context.Context, []storage.Object) error {
-	return errors.New("put many failed")
+func (s *failingMetadataStorage) Put(ctx context.Context, token string, filename string, reader io.Reader, contentType string, contentLength uint64) error {
+	if strings.HasSuffix(filename, ".metadata") {
+		if s.written == s.failAfter {
+			s.failAfter = -1
+			return errors.New("put failed")
+		}
+		s.written++
+	}
+	return s.LocalStorage.Put(ctx, token, filename, reader, contentType, contentLength)
 }
 
-// If the counters cannot be saved, the whole request fails and no counter
-// changes.
+// If a count cannot be saved, the whole request fails, and the counts saved
+// before it are put back.
 func TestFailedCountFailsRequest(t *testing.T) {
 	for _, ext := range []string{"", "zip", "tar", "tar.gz"} {
 		logger := log.New(io.Discard, "", 0)
@@ -377,7 +441,7 @@ func TestFailedCountFailsRequest(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		st := failingPutManyStorage{local}
+		st := &failingMetadataStorage{LocalStorage: local, failAfter: -1}
 		srvr, err := New(UseStorage(st), Logger(logger))
 		if err != nil {
 			t.Fatal(err)
@@ -385,6 +449,11 @@ func TestFailedCountFailsRequest(t *testing.T) {
 		for _, name := range []string{"a.txt", "b.txt"} {
 			putTestFile(t, st, name, []byte(name))
 			putTestMetadata(t, st, name, metadata{ContentType: "text/plain", MaxDownloads: 2})
+		}
+		// the archives fail on b.txt, after a.txt was counted
+		st.written, st.failAfter = 0, 1
+		if ext == "" {
+			st.failAfter = 0
 		}
 
 		var code int
@@ -415,34 +484,17 @@ func TestFailedCountFailsRequest(t *testing.T) {
 	}
 }
 
-// LocalStorage.PutMany writes every file, and replaces files that exist.
-func TestLocalPutMany(t *testing.T) {
-	st, err := storage.NewLocalStorage(t.TempDir(), log.New(io.Discard, "", 0))
-	if err != nil {
-		t.Fatal(err)
-	}
-	putTestFile(t, st, "a.txt", []byte("old"))
-
-	err = st.PutMany(context.Background(), []storage.Object{
-		{Token: "tok", Filename: "a.txt", Content: []byte("new a")},
-		{Token: "other", Filename: "b.txt", Content: []byte("new b")},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for _, f := range []struct{ token, filename, content string }{
-		{"tok", "a.txt", "new a"},
-		{"other", "b.txt", "new b"},
-	} {
-		r, _, err := st.Get(context.Background(), f.token, f.filename, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, _ := io.ReadAll(r)
-		storage.CloseCheck(r)
-		if string(got) != f.content {
-			t.Fatalf("%s/%s: %q, want %q", f.token, f.filename, got, f.content)
+// An archive request whose file list has a key without a token or with
+// extra slashes is rejected.
+func TestArchiveRejectsMalformedKeys(t *testing.T) {
+	srvr, _ := newLimitTestServer(t)
+	for _, files := range []string{"a.txt", "tok/dir/a.txt"} {
+		req := httptest.NewRequest("GET", "/("+files+").zip", nil)
+		req = mux.SetURLVars(req, map[string]string{"files": files})
+		w := httptest.NewRecorder()
+		srvr.zipHandler(w, req)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("%q: status %d, want 400", files, w.Code)
 		}
 	}
 }
