@@ -802,14 +802,27 @@ func resolveURL(r *http.Request, u *url.URL, proxyPort string) string {
 	return getURL(r, proxyPort).ResolveReference(u).String()
 }
 
-func resolveKey(key, proxyPath string) string {
+// errInvalidKey is returned by resolveKey when a key contains a "." or ".."
+// path segment.
+var errInvalidKey = errors.New("invalid key")
+
+// resolveKey strips the leading slash and proxy path from key and normalizes
+// backslashes to forward slashes. It returns errInvalidKey if any path
+// segment of the resulting key is "." or "..".
+func resolveKey(key, proxyPath string) (string, error) {
 	key = strings.TrimPrefix(key, "/")
 
 	key = strings.TrimPrefix(key, proxyPath)
 
 	key = strings.ReplaceAll(key, "\\", "/")
 
-	return key
+	for _, segment := range strings.Split(key, "/") {
+		if segment == "." || segment == ".." {
+			return "", errInvalidKey
+		}
+	}
+
+	return key, nil
 }
 
 func resolveWebAddress(r *http.Request, proxyPath string, proxyPort string) string {
@@ -1030,8 +1043,17 @@ func (s *Server) zipHandler(w http.ResponseWriter, r *http.Request) {
 
 	zw := zip.NewWriter(w)
 
-	for _, key := range strings.Split(files, ",") {
-		key = resolveKey(key, s.proxyPath)
+	keys := strings.Split(files, ",")
+	for i, key := range keys {
+		key, err := resolveKey(key, s.proxyPath)
+		if err != nil {
+			http.Error(w, "File not found", http.StatusNotFound)
+			return
+		}
+		keys[i] = key
+	}
+
+	for _, key := range keys {
 
 		token := strings.Split(key, "/")[0]
 		filename := sanitize(strings.Split(key, "/")[1])
@@ -1111,8 +1133,17 @@ func (s *Server) tarGzHandler(w http.ResponseWriter, r *http.Request) {
 	zw := tar.NewWriter(gw)
 	defer storage.CloseCheck(zw)
 
-	for _, key := range strings.Split(files, ",") {
-		key = resolveKey(key, s.proxyPath)
+	keys := strings.Split(files, ",")
+	for i, key := range keys {
+		key, err := resolveKey(key, s.proxyPath)
+		if err != nil {
+			http.Error(w, "File not found", http.StatusNotFound)
+			return
+		}
+		keys[i] = key
+	}
+
+	for _, key := range keys {
 
 		token := strings.Split(key, "/")[0]
 		filename := sanitize(strings.Split(key, "/")[1])
@@ -1166,8 +1197,17 @@ func (s *Server) tarHandler(w http.ResponseWriter, r *http.Request) {
 	zw := tar.NewWriter(w)
 	defer storage.CloseCheck(zw)
 
-	for _, key := range strings.Split(files, ",") {
-		key = resolveKey(key, s.proxyPath)
+	keys := strings.Split(files, ",")
+	for i, key := range keys {
+		key, err := resolveKey(key, s.proxyPath)
+		if err != nil {
+			http.Error(w, "File not found", http.StatusNotFound)
+			return
+		}
+		keys[i] = key
+	}
+
+	for _, key := range keys {
 
 		token := strings.Split(key, "/")[0]
 		filename := strings.Split(key, "/")[1]

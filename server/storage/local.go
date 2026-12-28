@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -30,7 +31,10 @@ func (s *LocalStorage) Type() string {
 
 // Head retrieves content length of a file from storage
 func (s *LocalStorage) Head(_ context.Context, token string, filename string) (contentLength uint64, err error) {
-	path := filepath.Join(s.basedir, token, filename)
+	path, err := s.resolvePath(token, filename)
+	if err != nil {
+		return 0, err
+	}
 
 	var fi os.FileInfo
 	if fi, err = os.Lstat(path); err != nil {
@@ -44,7 +48,10 @@ func (s *LocalStorage) Head(_ context.Context, token string, filename string) (c
 
 // Get retrieves a file from storage
 func (s *LocalStorage) Get(_ context.Context, token string, filename string, rng *Range) (reader io.ReadCloser, contentLength uint64, err error) {
-	path := filepath.Join(s.basedir, token, filename)
+	path, err := s.resolvePath(token, filename)
+	if err != nil {
+		return nil, 0, err
+	}
 
 	var file *os.File
 
@@ -72,10 +79,23 @@ func (s *LocalStorage) Get(_ context.Context, token string, filename string, rng
 
 // Delete removes a file from storage
 func (s *LocalStorage) Delete(_ context.Context, token string, filename string) (err error) {
-	metadata := filepath.Join(s.basedir, token, fmt.Sprintf("%s.metadata", filename))
+	tokenDir, err := s.tokenDir(token)
+	if err != nil {
+		return err
+	}
+
+	metadata, err := safeJoinWithinBase(tokenDir, fmt.Sprintf("%s.metadata", filename))
+	if err != nil {
+		return err
+	}
+
+	path, err := safeJoinWithinBase(tokenDir, filename)
+	if err != nil {
+		return err
+	}
+
 	_ = os.Remove(metadata)
 
-	path := filepath.Join(s.basedir, token, filename)
 	err = os.Remove(path)
 	return
 }
@@ -116,14 +136,17 @@ func (s *LocalStorage) Put(_ context.Context, token string, filename string, rea
 	var f io.WriteCloser
 	var err error
 
-	path := filepath.Join(s.basedir, token)
-
-	if err = os.MkdirAll(path, 0700); err != nil && !os.IsExist(err) {
+	path, err := s.tokenDir(token)
+	if err != nil {
 		return err
 	}
 
 	filePath, err := safeJoinWithinBase(path, filename)
 	if err != nil {
+		return err
+	}
+
+	if err = os.MkdirAll(path, 0700); err != nil && !os.IsExist(err) {
 		return err
 	}
 
@@ -142,6 +165,48 @@ func (s *LocalStorage) Put(_ context.Context, token string, filename string, rea
 }
 
 func (s *LocalStorage) IsRangeSupported() bool { return true }
+
+// tokenDir returns the directory for token inside the storage base directory.
+// It returns an error if token is empty, escapes the base directory, or
+// resolves to the base directory itself.
+func (s *LocalStorage) tokenDir(token string) (string, error) {
+	if token == "" {
+		return "", errors.New("empty token")
+	}
+
+	tokenDir, err := safeJoinWithinBase(s.basedir, token)
+	if err != nil {
+		return "", err
+	}
+
+	base, err := filepath.Abs(s.basedir)
+	if err != nil {
+		return "", err
+	}
+
+	dir, err := filepath.Abs(tokenDir)
+	if err != nil {
+		return "", err
+	}
+
+	if dir == base {
+		return "", fmt.Errorf("token %q resolves to the storage base directory", token)
+	}
+
+	return tokenDir, nil
+}
+
+// resolvePath returns the path of filename inside the directory for token.
+// Both token and filename are validated so the result stays inside the
+// token directory, which itself stays inside the storage base directory.
+func (s *LocalStorage) resolvePath(token string, filename string) (string, error) {
+	tokenDir, err := s.tokenDir(token)
+	if err != nil {
+		return "", err
+	}
+
+	return safeJoinWithinBase(tokenDir, filename)
+}
 
 // safeJoinWithinBase joins base and parts like filepath.Join, and returns an
 // error if the result would be outside base.
