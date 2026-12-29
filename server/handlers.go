@@ -331,10 +331,10 @@ func (s *Server) previewHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		defer storage.CloseCheck(reader)
 
 		var data []byte
-		data = make([]byte, _5M)
-		if _, err = reader.Read(data); err != io.EOF && err != nil {
+		if data, err = io.ReadAll(io.LimitReader(reader, _5M)); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
