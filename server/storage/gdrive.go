@@ -224,7 +224,7 @@ func (s *GDrive) Get(ctx context.Context, token string, filename string, rng *Ra
 
 	if rng != nil {
 		reader = res.Body
-		rng.AcceptLength(contentLength)
+		contentLength = rng.AcceptLength(contentLength)
 		return
 	}
 
