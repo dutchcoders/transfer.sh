@@ -25,7 +25,9 @@ THE SOFTWARE.
 package server
 
 import (
-	"strings"
+	cryptorand "crypto/rand"
+	"log"
+	"math/big"
 )
 
 const (
@@ -34,14 +36,34 @@ const (
 )
 
 // generate a token
-func token(length int) string {
-	var builder strings.Builder
-	builder.Grow(length)
+func token(length int, logger *log.Logger) string {
+	var err error
 	
+	result := make([]byte, length)
+	fallenBackToMathRand := false
+
 	for i := 0; i < length; i++ {
-		x := theRand.Intn(len(SYMBOLS) - 1)
-		builder.WriteByte(SYMBOLS[x])
+		if !fallenBackToMathRand {
+			var x *big.Int
+			x, err = cryptorand.Int(cryptorand.Reader, big.NewInt(int64(len(SYMBOLS))))
+			if err == nil {
+				result[i] = SYMBOLS[x.Int64()]
+				
+			} else {
+				fallenBackToMathRand = true
+			}
+		} 
+
+		// fallback to math rand
+		if fallenBackToMathRand { 
+			x := int64(theRand.Intn(len(SYMBOLS) - 1))
+			result[i] = SYMBOLS[x]
+		}
 	}
 
-	return builder.String()
+	if fallenBackToMathRand {
+		logger.Printf("Fallback to math/rand instead of crypto/rand due error %s", err.Error())
+	}
+
+	return string(result)
 }
