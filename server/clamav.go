@@ -27,8 +27,10 @@ THE SOFTWARE.
 package server
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"html/template"
 	"io"
 	"net/http"
 	"os"
@@ -72,7 +74,7 @@ func (s *Server) scanHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, _ = fmt.Fprintf(w, "%v\n", status)
+	_, _ = writeEscapedString(w, fmt.Sprintf("%v\n", status))
 }
 
 func (s *Server) performScan(path string) (string, error) {
@@ -99,4 +101,15 @@ func (s *Server) performScan(path string) (string, error) {
 	case <-time.After(time.Second * 60):
 		return "", errors.New("clamav scan timeout")
 	}
+}
+
+var safeTextTemplate = template.Must(template.New("escaped-text").Parse("{{.}}"))
+
+func writeEscapedString(w http.ResponseWriter, s string) (int, error) {
+	var buf bytes.Buffer
+	if err := safeTextTemplate.Execute(&buf, s); err != nil {
+		return 0, err
+	}
+	n, err := buf.WriteTo(w)
+	return int(n), err
 }

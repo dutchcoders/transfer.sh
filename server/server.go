@@ -284,6 +284,7 @@ func TLSConfig(cert, pk string) OptionFn {
 	certificate, err := tls.LoadX509KeyPair(cert, pk)
 	return func(srvr *Server) {
 		srvr.tlsConfig = &tls.Config{
+			MinVersion: tls.VersionTLS12,
 			GetCertificate: func(clientHello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 				return &certificate, err
 			},

@@ -25,7 +25,11 @@ THE SOFTWARE.
 package server
 
 import (
+	cryptoRand "crypto/rand"
+	"log"
+	"math/big"
 	"strings"
+	"sync"
 )
 
 const (
@@ -33,13 +37,38 @@ const (
 	SYMBOLS = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 )
 
-// generate a token
-func token(length int) string {
+var (
+	// randReader is the source of cryptographically secure random bytes.
+	// It is a variable so tests can simulate a failing crypto/rand.
+	randReader = cryptoRand.Reader
+
+	fallbackWarning sync.Once
+)
+
+// token generates a random token of the given length using crypto/rand.
+// If crypto/rand returns an error, it falls back to math/rand and logs a
+// warning once.
+func token(length int, logger *log.Logger) string {
 	var builder strings.Builder
 	builder.Grow(length)
-	
+
+	limit := big.NewInt(int64(len(SYMBOLS) - 1))
+
 	for i := 0; i < length; i++ {
-		x := theRand.Intn(len(SYMBOLS) - 1)
+		var x int
+
+		n, err := cryptoRand.Int(randReader, limit)
+		if err != nil {
+			if logger != nil {
+				fallbackWarning.Do(func() {
+					logger.Printf("crypto/rand failed (%v), falling back to math/rand for token generation", err)
+				})
+			}
+			x = theRand.Intn(len(SYMBOLS) - 1)
+		} else {
+			x = int(n.Int64())
+		}
+
 		builder.WriteByte(SYMBOLS[x])
 	}
 
